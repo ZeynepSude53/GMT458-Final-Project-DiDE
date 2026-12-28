@@ -51,6 +51,7 @@ before(async () => {
       OPEN_DATA: 'False',
       OSRM_AUTOSTART: 'false',
       EVENT_TYPE_VALIDITY_UNITS: 'seconds',
+      UPLOADS_IN_DB: 'true',
     },
   });
   app.stdout.on('data', (d) => { appLog += d; });
@@ -177,4 +178,22 @@ test('eklenen olay doğru geometriyle kaydedilir ve bbox ile bulunur', async (t)
     'SELECT ST_X(geom) AS x, ST_Y(geom) AS y, ST_SRID(geom) AS srid FROM event WHERE event_id = $1', [id]);
   assert.deepEqual(rows, [{ x: 32.6, y: 39.95, srid: 4326 }]);
   assert.deepEqual(names(await getEvents('?bbox=32.59,39.94,32.61,39.96')), ['yeni']);
+});
+
+test('sunucunun diskinden silinen fotoğraf veritabanından geri gelir', async (t) => {
+  const photo = Buffer.from('deneme fotoğrafı');
+  const form = new FormData();
+  form.append('files', new Blob([photo], { type: 'image/jpeg' }), 'deneme.jpg');
+  const res = await fetch(`${BASE}/api/upload/photo`, {
+    method: 'POST', headers: { Authorization: `Bearer ${await login()}` }, body: form,
+  });
+  assert.equal(res.status, 200);
+  const { url } = await res.json();
+  const file = path.join(ROOT, 'public', url);
+  t.after(() => fs.rmSync(file, { force: true }));
+
+  fs.rmSync(file); // Render'daki yeniden başlatmanın yaptığı şey
+  const again = await fetch(BASE + url);
+  assert.equal(again.status, 200);
+  assert.deepEqual(Buffer.from(await again.arrayBuffer()), photo);
 });

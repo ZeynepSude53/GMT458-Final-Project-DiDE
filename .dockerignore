@@ -19,6 +19,8 @@ docker-compose*.yml
 # Çalışan uygulamanın okumadığı belgeler, testler ve araçlar
 *.md
 docs
+# render/baslat.js boş veritabanında tabloları bununla oluşturur
+!docs/initial_setup/1_database_tables.sql
 images
 JMeter
 Artillery-Analysis

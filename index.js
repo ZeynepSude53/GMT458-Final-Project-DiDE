@@ -836,6 +836,8 @@ app.use((_req, res, next) => {
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const UPLOAD_DIR = path.join(PUBLIC_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+// Diski kalıcı olmayan sunucular için (UPLOADS_IN_DB=true); kapalıyken etkisizdir.
+const uploadBackup = require('./upload_backup')(pool, UPLOAD_DIR);
 
 // CASE_STUDY: .env'de tanımlı klasör adı (örn: Milano).
 // Tam path: <proje_kökü>/case_study/<CASE_STUDY>/raw_data/Raster
@@ -921,13 +923,14 @@ const upload = multer({
   },
 });
 
-app.get(/^\/uploads\/(.+)$/, (req, res) => {
+app.get(/^\/uploads\/(.+)$/, async (req, res) => {
   const rest = req.params[0] || '';
   const rel = path.posix.join('uploads', rest).replace(/^\/+/, ''); // uploads/...
   const abs = path.join(PUBLIC_DIR, rel);
   if (!abs.startsWith(UPLOAD_DIR)) {
     return res.status(403).end();
   }
+  try { await uploadBackup.restore([abs]); } catch (e) { console.error('[UPLOAD] restore error:', e.message); }
   if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
     return res.status(404).end();
   }
@@ -2659,6 +2662,7 @@ function saveDataUrlToUploads(dataUrl, kind /* 'photo'|'video' */) {
   const fname = `${Date.now()}_${Math.random().toString(36).slice(2)}${ext}`;
   const fp = path.join(UPLOAD_DIR, fname);
   fs.writeFileSync(fp, buf);
+  uploadBackup.save([fname]).catch((e) => console.error('[UPLOAD] backup error:', e.message));
   return `/uploads/${fname}`;
 }
 
@@ -5367,6 +5371,7 @@ app.get('/api/me/export', requireAuth, async (req, res) => {
       return res.status(404).json({ error: 'olay_yok', message: getErrorMessage(req, 'olay_yok') });
     }
 
+    await uploadBackup.restoreForEvents(rows);
     const photoFiles = new Map(); // dosya adı -> mutlak yol (tekrarlar tek kez)
     const videoFiles = new Map();
     const collect = (raw, bucket) => {
@@ -5666,6 +5671,7 @@ app.get('/api/open-data/export', async (req, res) => {
       return res.status(404).json({ error: 'open_data_empty', message: getErrorMessage(req, 'open_data_empty') });
     }
 
+    await uploadBackup.restoreForEvents(rows);
     const photoFiles = new Map();
     const features = rows.map((r) => {
       let list = [];
@@ -7281,6 +7287,7 @@ app.post('/api/admin/events/export', adminOnly, async (req, res) => {
       try { a = JSON.parse(String(v || '[]')); } catch { a = []; }
       return Array.isArray(a) ? a : [];
     };
+    await uploadBackup.restoreForEvents(rows);
     const photoFiles = new Map();
     const features = rows.map((r) => {
       // photo_urls: veritabanındaki ad (/uploads/<ad>) → ZIP'te photos/<ad>; diskte olmayanlar listede
@@ -8624,10 +8631,11 @@ app.post('/api/company/order', requireAuth, requireAnyRole(['company']), async (
 });
 
 /* ===================== Upload Uçları ===================== */
-app.post('/api/upload/photo', requireAuth, upload.array('files', 10), (req, res) => {
+app.post('/api/upload/photo', requireAuth, upload.array('files', 10), async (req, res) => {
   try {
     if (req.files && req.files.length) {
       const urls = (req.files || []).map((f) => `/uploads/${path.basename(f.path)}`);
+      await uploadBackup.save(urls);
       return res.json({ ok: true, urls, url: urls[0] || null });
     }
     if (req.is('application/json') && req.body && req.body.dataUrl) {
@@ -8641,10 +8649,11 @@ app.post('/api/upload/photo', requireAuth, upload.array('files', 10), (req, res)
   }
 });
 
-app.post('/api/upload/video', requireAuth, upload.array('files', 10), (req, res) => {
+app.post('/api/upload/video', requireAuth, upload.array('files', 10), async (req, res) => {
   try {
     if (req.files && req.files.length) {
       const urls = (req.files || []).map((f) => `/uploads/${path.basename(f.path)}`);
+      await uploadBackup.save(urls);
       return res.json({ ok: true, urls, url: urls[0] || null });
     }
     if (req.is('application/json') && req.body && req.body.dataUrl) {
