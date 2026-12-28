@@ -36,3 +36,6 @@ case_study/*/existing_data/map.osm*
 *.ps1
 *.log
 /*.txt
+
+# Deneme ortamının SQL dosyası (veritabanı konteynerine bağlanır)
+docker

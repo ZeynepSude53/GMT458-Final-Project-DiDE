@@ -1,0 +1,97 @@
+# DiDe deneme ortamı (Claude ile birlikte yazıldı)
+# Yalnızca Docker gerekir. Proje klasöründe:
+#   Başlat : docker compose -f docker-compose.demo.yml up --build
+#   Aç     : http://localhost:3002
+#   Durdur : Ctrl+C
+#   Sıfırla: docker compose -f docker-compose.demo.yml down -v   (deneme verisini de siler)
+#
+# Hesaplar docker/demo_verisi.sql içindedir ve şifreleri herkese açıktır.
+# Bu yüzden site yalnızca bu bilgisayardan açılır (127.0.0.1). İnternete bu dosyayla açmayın.
+name: dide-demo
+
+services:
+  # 1) İlk açılışta rastgele şifre ve anahtar üretir, sonra kapanır.
+  #    Böylece hiçbir gizli değer dosyalara ya da GitHub'a yazılmaz.
+  secrets:
+    image: postgis/postgis:16-3.4
+    platform: linux/amd64
+    volumes:
+      - secrets:/secrets
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        cd /secrets
+        for name in db_password jwt_secret email_key; do
+          [ -s "$$name" ] || od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$$name"
+        done
+        chmod 444 *
+
+  # 2) PostgreSQL + PostGIS. Veritabanı ilk kez oluşurken initdb.d içindeki
+  #    SQL dosyaları ad sırasıyla çalışır: önce tablolar, sonra örnek veriler.
+  db:
+    image: postgis/postgis:16-3.4
+    platform: linux/amd64
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: dide_db
+      POSTGRES_PASSWORD_FILE: /secrets/db_password
+    volumes:
+      - secrets:/secrets:ro
+      - db-data:/var/lib/postgresql/data
+      - ./docs/initial_setup/1_database_tables.sql:/docker-entrypoint-initdb.d/20_tablolar.sql:ro
+      - ./docker/demo_verisi.sql:/docker-entrypoint-initdb.d/30_demo_verisi.sql:ro
+    healthcheck:
+      # -h 127.0.0.1: ilk kurulum sürerken "hazır" dememesi için
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "dide_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # 3) DiDe. Veritabanı hazır olmadan başlamaz.
+  app:
+    build: .
+    image: dide-demo
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # bilgisayardaki port : konteynerdeki port
+      - "127.0.0.1:3002:3000"
+    environment:
+      PGHOST: db            # veritabanı konteynerinin adı, 127.0.0.1 değil
+      PGUSER: postgres
+      PGDATABASE: dide_db
+      CORS_ORIGIN: http://localhost:3002
+      SITE_TITLE: DiDe
+      SITE_LOGO_URL: /DiDe-Logo.png
+      DEFAULT_LANG: TR
+      CASE_STUDY: Hacettepe # Ankara il sınırı; sınırın dışına olay eklenemez
+      MAP_INITIAL_LAT: "39.8900"
+      MAP_INITIAL_LNG: "32.7900"
+      MAP_INITIAL_ZOOM: "12"
+      restrictGNSS: "False"
+      OPEN_DATA: "False"
+      EVENT_TYPE_VALIDITY_UNITS: seconds
+      VERIFY_EMAIL_TEXT: terms_conditions.html
+      LICENSE_CITIZEN: citizen_license.txt
+      LICENSE_EXPERT: expert_license.txt
+      LICENSE_SUPERVISOR: supervisor_license.txt
+    # Rastgele değerleri dosyadan okuyup uygulamayı başlatır.
+    command:
+      - /bin/sh
+      - -c
+      - |
+        export PGPASSWORD="$$(cat /secrets/db_password)"
+        export JWT_SECRET="$$(cat /secrets/jwt_secret)"
+        export EMAIL_ENCRYPTION_KEY="$$(cat /secrets/email_key)"
+        exec node index.js
+    volumes:
+      - secrets:/secrets:ro
+      - uploads:/app/public/uploads
+
+volumes:
+  secrets:
+  db-data:
+  uploads:
