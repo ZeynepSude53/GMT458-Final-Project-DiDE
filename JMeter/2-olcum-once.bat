@@ -1,7 +1,7 @@
 @echo off
 rem Claude ile birlikte yazildi. "Once" olcumu: kod degismeden calistirilir.
 setlocal
-set "AD=once"
+set "AD=once_gzip"
 set "JM="
 for %%D in ("%~dp0..\..\apache-jmeter-5.6.3" "%USERPROFILE%\Downloads\apache-jmeter-5.6.3") do (
   if exist "%%~D\bin\jmeter.bat" set "JM=%%~D\bin\jmeter.bat"
