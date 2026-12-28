@@ -252,6 +252,7 @@ function createOrUpdateMapFromConfig() {
     if (!markersLayer) {
       markersLayer = makeMarkersLayer().addTo(map);
     }
+    map.on('moveend', scheduleViewEventsReload);
     if (!__geomLayers.some(x => x.table === 'Events' && x.layer === markersLayer)) {
       __geomLayers.push({
         table: 'Events',
@@ -1259,7 +1260,7 @@ async function rebuildEventTypeLayerPanel(mapInstance){
   }
   __eventTypeGroups.forEach((grp, tid) => {
     if (!activeIds.has(String(tid))) return;
-    if (!grp.markers || grp.markers.size === 0) return;
+    // Grup, türün en az bir noktası yüklendiğinde oluşur; harita kayınca boşalsa da panelde kalır
     __geomLayers.push({
       table: nameById.get(String(tid)) || (grp.src ? etName(grp.src, '#' + tid) : grp.name) || ('#' + tid),
       geomType: 'point', __isEventType: true, __typeId: String(tid),
@@ -11661,23 +11662,68 @@ function normalizeUploadUrl(u){
   return s.startsWith('/uploads/') ? s : `/uploads/${s.replace(/^uploads\//, '')}`;
 }
 
+/* ===================== Görünen alana göre olay yükleme (bbox) =====================
+   Claude ile birlikte yazıldı.
+   Harita yalnızca görünen alanın ve çevresindeki küçük bir payın olaylarını ister.
+   Hareket bitince (moveend) görünüm hâlâ yüklenmiş alanın içindeyse yeni istek gitmez. */
+const EVENTS_BBOX_PAD = 0.25;          // her kenara görünümün %25'i kadar pay
+const EVENTS_MOVE_DELAY_MS = 200;      // art arda gelen hareketleri tek isteğe indirir
+const __eventsView = { bounds: null, publicMode: false, seq: 0, timer: null };
+
+// Dünya sınırının dışında olay olamaz ve sunucu da kabul etmez: alanı sınıra kırp
+function clampToWorld(b) {
+  return L.latLngBounds(
+    [Math.max(b.getSouth(), -90), Math.max(b.getWest(), -180)],
+    [Math.min(b.getNorth(), 90), Math.min(b.getEast(), 180)]
+  );
+}
+
+// İstenecek alan. Harita yoksa ya da gizliyse (boyutu 0) null: tüm olaylar istenir.
+function eventsRequestBounds() {
+  if (!map) return null;
+  const size = map.getSize();
+  if (!size.x || !size.y) return null;
+  return clampToWorld(map.getBounds().pad(EVENTS_BBOX_PAD));
+}
+
+function scheduleViewEventsReload() {
+  clearTimeout(__eventsView.timer);
+  __eventsView.timer = setTimeout(() => {
+    const loaded = __eventsView.bounds;
+    if (!loaded || !map) return;       // ilk yükleme henüz yapılmadı
+    const size = map.getSize();
+    if (!size.x || !size.y) return;    // harita gizli
+    if (loaded.contains(clampToWorld(map.getBounds()))) return;
+    loadExistingEvents({ publicMode: __eventsView.publicMode, viewReload: true });
+  }, EVENTS_MOVE_DELAY_MS);
+}
+
 async function loadExistingEvents(opts = {}) {
   const publicMode = !!opts.publicMode;
+  const viewReload = !!opts.viewReload;   // true: yalnızca harita hareket ettiği için yenileniyor
+  const seq = ++__eventsView.seq;
+  __eventsView.publicMode = publicMode;
   
   if (publicMode) {
     const showGood = boolFromConfigValue(APP_CONFIG.showGoodEventsOnLogin);
     const showBad = boolFromConfigValue(APP_CONFIG.showBadEventsOnLogin);
 
     if (!showGood && !showBad) {
+      __eventsView.bounds = null;
       eventIndex.clear();
       if (markersLayer) markersLayer.clearLayers();
       return;
     }
   }
   try {
-    const resp = await fetch('/api/events_all');
+    const bounds = eventsRequestBounds();
+    // toBBoxString sırası: batı,güney,doğu,kuzey
+    const resp = await fetch('/api/events_all' + (bounds ? '?bbox=' + bounds.toBBoxString() : ''));
     if (!resp.ok) throw 0;
     let events = await resp.json();
+    // Beklerken daha yeni bir istek başladıysa bu eski yanıtı kullanma
+    if (seq !== __eventsView.seq) return;
+    __eventsView.bounds = bounds || L.latLngBounds([-90, -180], [90, 180]);
 
     if (publicMode) {
       const showGood = boolFromConfigValue(APP_CONFIG.showGoodEventsOnLogin);
@@ -11696,9 +11742,22 @@ async function loadExistingEvents(opts = {}) {
       });
     }
 
+    // Harita hareketinde açık pop-up ve katman panelindeki gizli türler korunur
+    const prevGroups = __eventTypeGroups;
+    let openEventId = null;
+    if (viewReload) {
+      prevGroups.forEach(grp => grp.markers.forEach(m => {
+        if (m.isPopupOpen && m.isPopupOpen()) openEventId = m._dideEventId;
+      }));
+    }
+    let reopenMarker = null;
+
     eventIndex.clear();
     if (markersLayer) markersLayer.clearLayers();
     __eventTypeGroups = new Map();
+    if (viewReload) {
+      prevGroups.forEach((grp, tid) => __eventTypeGroups.set(tid, { ...grp, markers: new Set() }));
+    }
 
     let addedMarkers = 0;
     events.forEach(evt => {
@@ -11718,6 +11777,7 @@ async function loadExistingEvents(opts = {}) {
 
       const m = markerFor(e2);
       m._dideEventId = e2.event_id;   // tampon kayıtlarından marker'ı bulup açabilmek için
+      if (openEventId != null && e2.event_id === openEventId) reopenMarker = m;
       if (markersLayer) {
         m.addTo(markersLayer);
         addedMarkers++;
@@ -11804,7 +11864,18 @@ async function loadExistingEvents(opts = {}) {
       console.warn('[loadExistingEvents] Legend could not be updated:', e);
     }
 
-    try { rebuildEventTypeLayerPanel(map); } catch {}
+    if (viewReload) {
+      __eventTypeGroups.forEach((grp, tid) => { if (grp.visible === false) toggleEventTypeMarkers(tid, false); });
+    }
+    // Harita hareketinde panel yalnızca yeni bir olay türü görünürse yeniden kurulur
+    const hasNewType = Array.from(__eventTypeGroups.keys()).some(tid => !prevGroups.has(tid));
+    if (!viewReload || hasNewType) { try { rebuildEventTypeLayerPanel(map); } catch {} }
+    if (reopenMarker && reopenMarker._map) {
+      const popup = reopenMarker.getPopup();
+      popup.options.autoPan = false;       // pop-up yeniden açılırken harita kaymasın
+      reopenMarker.openPopup();
+      popup.options.autoPan = true;
+    }
     // Tematik harita: noktalar yalnızca tamponların içinde
     try { scheduleThematicPoints(); } catch {}
 
@@ -15180,18 +15251,9 @@ function importWizardBack() {
     detachMapClickForLoggedOut();
     if (showAny) {
       try { 
+        // Harita olaylara sığdırılmaz: yalnızca görünen alan yüklenir ve görünüm aşağıda
+        // zaten .env'deki MAP_INITIAL_* değerlerine ayarlanır.
         await loadExistingEvents({ publicMode: true });
-        
-        if (map && markersLayer && markersLayer.getLayers && markersLayer.getLayers().length > 0) {
-          try {
-            const group = L.featureGroup(markersLayer.getLayers());
-            if (group.getLayers().length > 0) {
-              map.fitBounds(group.getBounds().pad(0.15));
-            }
-          } catch(e) {
-            console.warn('Map fit error:', e);
-          }
-        }
       } 
       catch(e){ 
         console.error('Public event load ERROR:', e); 
@@ -15221,8 +15283,7 @@ function importWizardBack() {
     try { ensureMapLegend(map); } catch {}
 
     // İlk açılışta (giriş ekranı) harita HER ZAMAN .env'deki MAP_INITIAL_*
-    // (lat / lng / zoom) değerlerine göre konumlansın. Yukarıdaki public-event
-    // fitBounds'u görünümü (ve zoom'u) ezdiği için config görünümünü EN SON
+    // (lat / lng / zoom) değerlerine göre konumlansın. Config görünümünü EN SON
     // tekrar uyguluyoruz — logout akışıyla simetrik. Olay işaretçileri yine
     // yüklenir, yalnızca harita görünümü .env değerlerine sabitlenir.
     try {
