@@ -1,0 +1,63 @@
+# Sürekli entegrasyon (Claude ile birlikte yazıldı)
+# Her push'ta GitHub boş bir Linux makinesi açar ve aşağıdaki iki işi yan yana çalıştırır.
+# Biri başarısız olursa commit'in yanında kırmızı çarpı görünür.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:   # Actions sekmesinden elle de başlatılabilir
+
+permissions:
+  contents: read
+
+jobs:
+  # 1) Uygulamayı gerçek bir PostGIS ile başlatıp API'yi sınar.
+  test:
+    name: API testleri
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgis:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: dide_test
+          POSTGRES_PASSWORD: ci_only   # yalnızca bu geçici makinede yaşar, gizli değil
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d dide_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: ci_only
+      PGDATABASE: dide_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24   # Dockerfile ile aynı sürüm
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  # 2) Docker imajını kurar ve deneme ortamının gerçekten açıldığını doğrular.
+  docker:
+    name: Docker imajı
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: İmajı kur, sağlıklı olana kadar bekle
+        run: docker compose -f docker-compose.demo.yml up --build --detach --wait --wait-timeout 300 app
+      - name: Ana sayfa ve bbox sorgusu çalışıyor mu?
+        run: |
+          curl --fail --silent --show-error --output /dev/null http://localhost:3002/
+          curl --fail --silent --show-error "http://localhost:3002/api/events_all?bbox=32.70,39.85,32.76,39.89" \
+            | jq --exit-status 'length > 0'
+      - name: Hata olduysa konteyner loglarını göster
+        if: failure()
+        run: docker compose -f docker-compose.demo.yml logs --no-color
