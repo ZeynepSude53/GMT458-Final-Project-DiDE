@@ -16,7 +16,7 @@ if exist "%~dp0sonuclar\uzun" (echo sonuclar\uzun zaten var. Yeniden olcmek icin
 mkdir "%~dp0sonuclar\uzun"
 for /L %%N in (1,1,3) do (
   call :olc once_%%N 75 ""
-  call :olc sonra_%%N 1200 "?bbox=%BBOX%"
+  call :olc sonra_%%N 600 "?bbox=%BBOX%"
 )
 echo BITTI.
 pause
