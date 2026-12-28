@@ -1,0 +1,38 @@
+# İmaja girmeyecek dosyalar (Claude ile birlikte yazıldı)
+
+# Gizli bilgiler
+.env
+.env.*
+
+# Konteynerin içinde yeniden kurulan ya da üretilenler
+node_modules
+.dide_cache
+osrm-data
+
+# Git ve Docker dosyaları
+.git
+.gitignore
+.dockerignore
+Dockerfile
+docker-compose*.yml
+
+# Çalışan uygulamanın okumadığı belgeler, testler ve araçlar
+*.md
+docs
+images
+JMeter
+Artillery-Analysis
+qfield-DiDe
+GEOSERVER_WFS_setup.sh
+
+# Veritabanına yüklenen ya da ham olan büyük veri dosyaları
+case_study/*/aggregation_layer
+case_study/*/raw_data/Vector
+case_study/*/existing_data/*.sql
+case_study/*/existing_data/map.osm*
+
+# Bilgisayardaki yardımcı betikler ve günlükler
+*.bat
+*.ps1
+*.log
+/*.txt
