@@ -42,9 +42,9 @@ This can lead to:
 
 ### 1.2 Related literature
 
-> ✍️ **YAZILACAK (Zeynep), Yang et al. (2005) [1]:** Makale Web GIS performansını neyin düşürdüğünü söylüyor? Bu, DiDe'deki hangi durumla aynı? (1-2 cümle)
+Yang et al. (2005) [1] state that the performance of a web-based GIS can become an issue when it distributes large volumes of data or serves massive user interactions. DiDe carried a similar risk: `/api/events_all` returned all 10,000 test events even when the user was viewing only Ankara. The authors also list client-side dynamic data requests among the techniques that improve data transmission. Requesting events as the map view changes follows the same general idea.
 
-> ✍️ **YAZILACAK (Zeynep), Giuliani et al. (2013) [2]:** Makaleye göre bir servisin performansı neden ölçülmeli? Sen bu nedenle ne yaptın? (1-2 cümle)
+Giuliani et al. (2013) [2] emphasize that the performance of geospatial services must be measured and monitored to track latencies, bottlenecks and errors, and they used Apache JMeter in their tests. For this reason, the effect of the change in this project was measured with JMeter before and after, through response time, requests per second and failed requests ([Section 2](#2-performance-measurement-with-jmeter)).
 
 ### 1.3 Design decisions
 
