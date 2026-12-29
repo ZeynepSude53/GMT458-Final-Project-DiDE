@@ -236,12 +236,23 @@ If a faulty bbox query reached the live site, a user in the field could see the 
 
 ## 6. AI usage
 
-> ✍️ **YAZILACAK (Zeynep), en fazla 1 sayfa.** Yazının burada mı, ayrı dosyada mı olacağı hocanın cevabına bağlı.
->
-> - **Nasıl kullandım?** Claude hangi kodları yazdı, hangi kararları ben verdim?
-> - **Ne öğrendim?** Bu projeden önce bilmediğim ve şimdi anlatabildiğim bir kavram hangisi?
-> - **Hangi hatalarla karşılaştım, nasıl çözdüm?** Hatayı nasıl fark ettim, nedenini hangi kanıtla buldum?
-> - **Promptlarım:** En çok işe yarayan promptlar
+At the start of the project, I gave Claude the assignment guidelines and `PROJE_DURUMU.md`, a file describing my lab work. In my first prompt, I stated that I wanted to do the project step by step and by learning:
+
+> *"Explain the logic of the code or SQL you write, even if not line by line. Let's not move on to the next step before I understand. [...] If something does not work, let's first find the cause of the error together. Do not guess the error; diagnose it by looking at logs and outputs."* (translated from Turkish)
+
+**How I used it.** I used Claude for the bbox code, the JMeter test plan, the Docker files, the automated tests and the server setup. Claude also found candidate papers, and I checked that they are in Scopus. Claude prepared the outline of this report, its translation and the draft of the literature paragraphs.
+
+I chose the performance topic and made the design decisions:
+
+> *"BBox must definitely be optional. The request should be sent when the map movement ends."* (translated from Turkish)
+
+I researched and answered the questions Claude asked me, and I interpreted the measurement results myself.
+
+**Errors and how they were fixed.** Claude's answers were not always correct. It explained the 14-fold speed-up in a short test by waiting time. In a longer measurement, the gain turned out to be about 4.7 times, and we abandoned that explanation.
+
+**What I learned.** Through this assignment, I better understood how a Web GIS application works in the background and how its performance can be improved. I learned spatial filtering with a bbox, how GiST indexes work, and how reducing unnecessary data transfer affects system performance. I gained experience in running performance tests with JMeter and in comparing and interpreting the results. I also realized that when developing a feature, it is not enough that it works: it must not break existing functions, and its effect on the user experience must be considered. I gained hands-on experience with GitHub, Docker, CI/CD and deployment to a server.
+
+I used AI not only to have code written, but also to understand the causes of the errors I encountered, to evaluate different solutions and to learn the logic of the improvements I made. Overall, this assignment helped me combine my geomatics engineering knowledge with software development processes and better understand the path of a project from development to live deployment.
 
 ---
 
