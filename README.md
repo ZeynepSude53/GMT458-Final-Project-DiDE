@@ -250,6 +250,8 @@ I researched and answered the questions Claude asked me, and I interpreted the m
 
 **Errors and how they were fixed.** Claude's answers were not always correct. It explained the 14-fold speed-up in a short test by waiting time. In a longer measurement, the gain turned out to be about 4.7 times, and we abandoned that explanation.
 
+Another error was that the points on the map did not cluster. Together with Claude, I found that the cause was an incompatibility in the new 2.0.0 version of the MarkerCluster plugin. To solve it, I decided to pin the plugin to version 1.5.3, which is compatible with the existing system.
+
 **What I learned.** Through this assignment, I better understood how a Web GIS application works in the background and how its performance can be improved. I learned spatial filtering with a bbox, how GiST indexes work, and how reducing unnecessary data transfer affects system performance. I gained experience in running performance tests with JMeter and in comparing and interpreting the results. I also realized that when developing a feature, it is not enough that it works: it must not break existing functions, and its effect on the user experience must be considered. I gained hands-on experience with GitHub, Docker, CI/CD and deployment to a server.
 
 I used AI not only to have code written, but also to understand the causes of the errors I encountered, to evaluate different solutions and to learn the logic of the improvements I made. Overall, this assignment helped me combine my geomatics engineering knowledge with software development processes and better understand the path of a project from development to live deployment.
