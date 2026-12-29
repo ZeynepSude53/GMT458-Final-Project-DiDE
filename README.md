@@ -262,7 +262,7 @@ I used AI not only to have code written, but also to understand the causes of th
 
 Branch: [`2220674026-bbox-performance`](https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE/tree/2220674026-bbox-performance)
 
-> ✍️ **EKLENECEK:** Pull request bağlantısı
+Pull request to the original repository: [banbar/GMT458-Final-Project-DiDE](https://github.com/banbar/GMT458-Final-Project-DiDE/pulls?q=is%3Apr+head%3A2220674026-bbox-performance)
 
 ---
 
