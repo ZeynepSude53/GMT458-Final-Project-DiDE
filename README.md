@@ -1,142 +1,144 @@
-# DiDe: Haritada yalnızca görünen alanın olaylarını yüklemek
+# DiDe: Loading only the events in the visible map area
 
-**GMT 458 Web GIS, final projesi** · Zeynep Sude · Hacettepe Üniversitesi · Ocak 2027
+**GMT 458 Web GIS, Final Assignment** · Zeynep Sude · Hacettepe University · January 2027
 
-DiDe (Digital Detectives of Environment), harita üzerinden olay bildirimi yapılan katılımcı bir Web GIS uygulamasıdır (Node.js/Express, PostgreSQL/PostGIS, Leaflet). Bu çalışma, [banbar/GMT458-Final-Project-DiDE](https://github.com/banbar/GMT458-Final-Project-DiDE) reposunun geliştirilmiş bir kopyasıdır (fork).
+DiDe (Digital Detectives of Environment) is a participatory Web GIS application for reporting events on a map (Node.js/Express, PostgreSQL/PostGIS, Leaflet). This work extends a fork of [banbar/GMT458-Final-Project-DiDE](https://github.com/banbar/GMT458-Final-Project-DiDE).
 
 | | |
 |---|---|
-| **Canlı site** | https://dide-gmt458-v7bt.onrender.com (15 dakika boş kalınca uyur, ilk açılış yaklaşık 1 dakika sürer) |
-| **Docker ile deneme** | `docker compose -f docker-compose.demo.yml up --build`, ardından http://localhost:3002 |
-| **Ana sonuç** | Ortalama yanıt süresi 719 ms'den 154 ms'ye, yanıt boyutu 266 KB'tan 53 KB'a indi |
-| **DiDe kurulum kılavuzu** | [docs/DiDe_original_README.md](docs/DiDe_original_README.md) (orijinal README) |
+| **Live site** | https://dide-gmt458-v7bt.onrender.com (sleeps after 15 idle minutes; the first visit then takes about 1 minute) |
+| **Try it with Docker** | `docker compose -f docker-compose.demo.yml up --build`, then http://localhost:3002 |
+| **Main result** | Mean response time fell from 719 ms to 154 ms, response size from 266 KB to 53 KB |
+| **DiDe setup guide** | [docs/DiDe_original_README.md](docs/DiDe_original_README.md) (the original README) |
 
-Kod ve teknik açıklamalar Claude ile birlikte yazıldı. Problem tanımı, tasarım kararları ve sonuçların yorumu Zeynep Sude'ye aittir.
+The code and technical descriptions were written together with Claude. The problem definition, design decisions and interpretation of the results are Zeynep Sude's.
 
-## İçindekiler
+## Contents
 
-1. [Katkı: görünen alana göre olay yükleme](#1-katkı-görünen-alana-göre-olay-yükleme)
-2. [JMeter ile performans ölçümü](#2-jmeter-ile-performans-ölçümü)
-3. [Docker imajı](#3-docker-imajı)
-4. [Yayın ve HTTPS](#4-yayın-ve-https)
-5. [GitHub Actions ile CI/CD](#5-github-actions-ile-cicd)
-6. [Yapay zekâ kullanımı](#6-yapay-zekâ-kullanımı)
+1. [Contribution: loading events by visible area](#1-contribution-loading-events-by-visible-area)
+2. [Performance measurement with JMeter](#2-performance-measurement-with-jmeter)
+3. [Docker image](#3-docker-image)
+4. [Deployment and HTTPS](#4-deployment-and-https)
+5. [CI/CD with GitHub Actions](#5-cicd-with-github-actions)
+6. [AI usage](#6-ai-usage)
 7. [Pull request](#7-pull-request)
-8. [Kaynaklar](#8-kaynaklar)
+8. [References](#8-references)
 
 ---
 
-## 1. Katkı: görünen alana göre olay yükleme
+## 1. Contribution: loading events by visible area
 
 ### 1.1 Problem
 
-Mevcut problem, `/api/events_all` endpoint'inin, kullanıcının haritada görüntülediği konumdan bağımsız olarak tüm aktif olayları getirmesidir. Örneğin kullanıcı Ankara'yı incelerken İstanbul, İzmir ve diğer şehirlerdeki olayların verileri de gereksiz yere sunucudan istemciye gönderiliyor.
+The current problem is that the `/api/events_all` endpoint returns all active events, regardless of the location the user is viewing on the map. For example, while the user is examining Ankara, the data of events in Istanbul, Izmir and other cities is also sent unnecessarily from the server to the client.
 
-Bu durum şunlara neden olabilir:
+This can lead to:
 
-- gereksiz veri transferi,
-- sunucu yükünün artması,
-- haritanın daha geç yüklenmesi,
-- istemci tarafında gereksiz kaynak kullanımı,
-- veri miktarı arttıkça ölçeklenebilirlik problemleri.
+- unnecessary data transfer,
+- increased server load,
+- slower loading of the map,
+- unnecessary resource use on the client side,
+- scalability problems as the amount of data grows.
 
-### 1.2 Literatürdeki yeri
+### 1.2 Related literature
 
-> ✍️ **YAZILACAK (Zeynep), Yang ve ark. (2005) [1]:** Makale Web GIS performansını neyin düşürdüğünü söylüyor? Bu, DiDe'deki hangi durumla aynı? (1-2 cümle)
+> ✍️ **YAZILACAK (Zeynep), Yang et al. (2005) [1]:** Makale Web GIS performansını neyin düşürdüğünü söylüyor? Bu, DiDe'deki hangi durumla aynı? (1-2 cümle)
 
-> ✍️ **YAZILACAK (Zeynep), Giuliani ve ark. (2013) [2]:** Makaleye göre bir servisin performansı neden ölçülmeli? Sen bu nedenle ne yaptın? (1-2 cümle)
+> ✍️ **YAZILACAK (Zeynep), Giuliani et al. (2013) [2]:** Makaleye göre bir servisin performansı neden ölçülmeli? Sen bu nedenle ne yaptın? (1-2 cümle)
 
-### 1.3 Tasarım kararları
+### 1.3 Design decisions
 
-| Karar | Gerekçe |
+| Decision | Reason |
 |---|---|
-| bbox parametresi isteğe bağlıdır | ✍️ **YAZILACAK (Zeynep):** bbox zorunlu olsaydı supervisor'ın olay tablosunda ne eksik kalırdı? |
-| İstek, harita hareketi sona erdiğinde gönderilir | ✍️ **YAZILACAK (Zeynep):** İstek hareket sırasında sürekli gönderilseydi ne olurdu? |
-| Görünen alan her kenardan %25 geniş istenir | Küçük harita hareketlerinde tekrar API isteği gönderilmesini önler. Biraz daha fazla veri çekilir, ancak istek sıklığı azalır. Sorgulanan alan yaklaşık 2,25 katına çıktığı için %25 bir başlangıç değeridir. |
+| The bbox parameter is optional | ✍️ **YAZILACAK (Zeynep):** bbox zorunlu olsaydı supervisor'ın olay tablosunda ne eksik kalırdı? |
+| The request is sent when the map movement ends | ✍️ **YAZILACAK (Zeynep):** İstek hareket sırasında sürekli gönderilseydi ne olurdu? |
+| The visible area is requested with a 25% margin on each side | It prevents repeated API requests during small map movements. Slightly more data is fetched, but requests are less frequent. Because the queried area grows to about 2.25 times its size, 25% is a starting value. |
 
-Başarı ölçüsü: yanıt süresinde ve yanıt boyutunda azalma, saniyedeki istek sayısında artış.
+Measures of success: lower response time and response size, and more requests per second.
 
-### 1.4 Nasıl çalışıyor?
+### 1.4 How it works
 
-1. Harita durunca Leaflet'in `moveend` olayı tetiklenir. Görünüm hâlâ yüklenmiş alanın içindeyse yeni istek gitmez ([public/app.js](public/app.js)).
-2. Alan dışına çıkıldıysa istemci dört köşe değerini gönderir: `/api/events_all?bbox=batı,güney,doğu,kuzey` (WGS84, derece).
-3. Sunucu değerleri doğrular, geçersizse `400` döner. Geçerliyse sorguya şu koşulu ekler ([index.js](index.js)):
+1. When the map stops moving, Leaflet fires its `moveend` event. If the view is still inside the area already loaded, no new request is sent ([public/app.js](public/app.js)).
+2. If the view has left that area, the client sends the four edges: `/api/events_all?bbox=west,south,east,north` (WGS84, degrees).
+3. The server validates the values and returns `400` if they are invalid. If they are valid, it adds this condition to the query ([index.js](index.js)):
 
 ```sql
 AND o.geom && ST_MakeEnvelope($4, $5, $6, $7, 4326)
 ```
 
-`ST_MakeEnvelope` dört sayıdan bir dikdörtgen üretir, `&&` ise sınır kutularının kesişip kesişmediğine bakar ve `event.geom` üzerindeki GiST mekânsal indeksini kullanabilir. bbox gönderilmezse yanıt eskisi gibi tüm olayları içerir.
+`ST_MakeEnvelope` builds a rectangle from the four numbers. `&&` checks whether two bounding boxes intersect and can use the GiST spatial index on `event.geom`. Without a bbox, the response contains all events, as before.
 
-**İndeks her zaman kullanılmıyor.** 10.000 olayla alınan `EXPLAIN (ANALYZE, BUFFERS)` çıktısı:
+**The index is not always used.** Output of `EXPLAIN (ANALYZE, BUFFERS)` with 10,000 events:
 
-| Sorgulanan alan | Tarama türü | Gelen satır | Okunan sayfa | Süre |
+| Queried area | Scan type | Rows returned | Pages read | Time |
 |---|---|---|---|---|
-| Ankara, %25 paylı | Sequential Scan | 2.036 | 534 | 2,362 ms |
-| Küçük alan (0,05° × 0,05°) | Bitmap Index Scan (GiST) | 47 | 42 | 0,626 ms |
+| Ankara with 25% margin | Sequential Scan | 2,036 | 534 | 2.362 ms |
+| Small area (0.05° × 0.05°) | Bitmap Index Scan (GiST) | 47 | 42 | 0.626 ms |
 
-PostgreSQL'in sorgu planlayıcısı, verilerin %20'sine indeks üzerinden erişmenin maliyetini tüm tabloyu sıralı olarak taramaktan (Sequential Scan) daha yüksek hesaplamış olabilir. Bu durum indeksin çalışmadığı anlamına gelmez. Daha küçük bir BBox ile daha az olay sorgulandığında indeks kullanımının tercih edilme olasılığı artar.
+PostgreSQL's query planner may have estimated that accessing 20% of the data through the index would cost more than scanning the whole table sequentially (Sequential Scan). This does not mean that the index does not work. When fewer events are queried with a smaller bbox, the index is more likely to be preferred.
 
-### 1.5 Sınırlar
+### 1.5 Limitations
 
-- BBox filtrelemesi, kullanıcı haritayı çok geniş bir ölçekte görüntülediğinde ve sorgulanan alan olayların büyük bir bölümünü kapsadığında daha az fayda sağlar. Çünkü işlenen ve gönderilen veri miktarı önemli ölçüde azalmaz.
-- Giriş yapan uzman, olay tablosu nedeniyle girişte hâlâ tüm olayları indirir.
+- Bbox filtering is less useful when the user views the map at a very wide scale and the queried area covers a large part of the events, because the amount of data processed and sent does not decrease significantly.
+- A logged-in expert still downloads all events at login, because of the events table.
 
-### 1.6 Ayrı hata düzeltmesi: kümeleme
+### 1.6 Separate bug fix: clustering
 
-Ana katkıdan ayrı olarak, haritadaki noktaların kümelenmemesine neden olan hata giderildi. Sayfa MarkerCluster eklentisini sürüm belirtmeden çağırıyor ve bu sayfada çalışmayan 2.0.0 sürümü geliyordu. Eklenti, çalışan 1.5.3 sürümüne sabitlendi ([public/index.html](public/index.html)).
+Separately from the main contribution, a bug that stopped the points on the map from clustering was fixed. The page loaded the MarkerCluster plugin without a version number and received version 2.0.0, which does not work on this page. The plugin is now pinned to the working version 1.5.3 ([public/index.html](public/index.html)).
 
 ---
 
-## 2. JMeter ile performans ölçümü
+## 2. Performance measurement with JMeter
 
-### 2.1 Yöntem
+### 2.1 Method
 
-- **Veri:** Türkiye'ye dağılmış 10.000 test olayı, 2.000'i Ankara'da ([JMeter/01_test_olaylari_ekle.sql](JMeter/01_test_olaylari_ekle.sql))
-- **Yük:** 10 eşzamanlı kullanıcı, 5 saniyelik ramp-up, tarayıcılar gibi gzip'li istek ([JMeter/events_all.jmx](JMeter/events_all.jmx))
-- **Karşılaştırma:** "Önce" bbox yok (750 istek), "sonra" %25 paylı Ankara bbox'ı (6.000 istek). Her biri üç geçerli ölçümle tekrarlandı ([JMeter/4-olcum-tekrarli.bat](JMeter/4-olcum-tekrarli.bat)).
-- **Ortam:** JMeter 5.6.3, Intel i5-12450H, 15,7 GB RAM. JMeter, uygulama ve veritabanı aynı bilgisayarda çalıştı.
+- **Data:** 10,000 test events spread across Türkiye, 2,000 of them in Ankara ([JMeter/01_test_olaylari_ekle.sql](JMeter/01_test_olaylari_ekle.sql))
+- **Load:** 10 concurrent users, 5-second ramp-up, gzip requested as browsers do ([JMeter/events_all.jmx](JMeter/events_all.jmx))
+- **Comparison:** "Before" has no bbox (750 requests), "after" uses the Ankara bbox with a 25% margin (6,000 requests). Each was repeated for three valid runs ([JMeter/4-olcum-tekrarli.bat](JMeter/4-olcum-tekrarli.bat)).
+- **Environment:** JMeter 5.6.3, Intel i5-12450H, 15.7 GB RAM. JMeter, the application and the database ran on the same computer.
 
-### 2.2 Sonuçlar
+### 2.2 Results
 
-Değerler üç ölçümün medyanı, parantez içi en küçük ve en büyük değerdir.
+Values are the median of three runs, with the minimum and maximum in parentheses.
 
-| Ölçü | Önce (bbox yok) | Sonra (bbox, %25 pay) | Değişim |
+| Measure | Before (no bbox) | After (bbox, 25% margin) | Change |
 |---|---|---|---|
-| Gelen olay | 10.000 | 2.036 | 4,9 kat az |
-| Ortalama yanıt süresi | 719 ms (708 – 1154) | 154 ms (152 – 248) | 4,7 kat kısa |
-| P95 yanıt süresi | 896 ms (887 – 1365) | 195 ms (191 – 347) | 4,6 kat kısa |
-| Saniyedeki istek | 12,77 (8,16 – 12,94) | 62,01 (39,18 – 62,65) | 4,9 kat fazla |
-| Yanıt boyutu (gzip) | 266 KB | 53 KB | 5,0 kat küçük |
-| Hatalı istek | 0 | 0 | |
+| Events returned | 10,000 | 2,036 | 4.9 times fewer |
+| Mean response time | 719 ms (708 – 1154) | 154 ms (152 – 248) | 4.7 times shorter |
+| P95 response time | 896 ms (887 – 1365) | 195 ms (191 – 347) | 4.6 times shorter |
+| Requests per second | 12.77 (8.16 – 12.94) | 62.01 (39.18 – 62.65) | 4.9 times more |
+| Response size (gzip) | 266 KB | 53 KB | 5.0 times smaller |
+| Failed requests | 0 | 0 | |
 
-**Önce:**
+**Before:**
 
-![JMeter Statistics tablosu, bbox olmadan: 750 istek, ortalama 719 ms, 12,77 istek/sn](images/ss/jmeter-uzun-once-statistics.png)
+![JMeter Statistics table without bbox: 750 requests, mean 719 ms, 12.77 requests/s](images/ss/jmeter-uzun-once-statistics.png)
 
-**Sonra:**
+**After:**
 
-![JMeter Statistics tablosu, bbox ile: 6000 istek, ortalama 154 ms, 62,01 istek/sn](images/ss/jmeter-uzun-sonra-statistics.png)
+![JMeter Statistics table with bbox: 6000 requests, mean 154 ms, 62.01 requests/s](images/ss/jmeter-uzun-sonra-statistics.png)
 
-### 2.3 Yorum
+The `isinma` row holds the warm-up requests, which are not part of the results.
 
-Optimizasyon sonrasında ortalama yanıt süresi 719 ms'den 154 ms'ye düşerken saniyede karşılanan istek sayısı 12,8'den 62'ye yükselmiştir. P95 değerinin 896 ms'den 195 ms'ye düşmesi, yavaş isteklerin de önemli ölçüde iyileştiğini ve sistemin yoğun yük altında daha hızlı yanıt verdiğini gösterir. P95 yanıt süresi yaklaşık %78 azalmıştır.
+### 2.3 Interpretation
 
-Olay sayısındaki azalma ile yanıt süresindeki iyileşmenin birbirine yakın olması, performans kazancının önemli bir bölümünün işlenen ve gönderilen veri miktarının azalmasından kaynaklandığını düşündürmektedir.
+After the optimization, the mean response time fell from 719 ms to 154 ms, while the number of requests handled per second rose from 12.8 to 62. The drop in the P95 value from 896 ms to 195 ms shows that slow requests also improved considerably and that the system responds faster under heavy load. The P95 response time decreased by about 78%.
 
-Testin tek bilgisayarda gerçekleştirilmesi ve işlemciyi yoğun olarak Node.js'in kullanması, darboğazın büyük olasılıkla Node.js katmanında olduğunu düşündürmektedir. Özellikle verilerin işlenmesi ve JSON formatına dönüştürülmesi işlemci yükünü artırmış olabilir. Ancak detaylı profil analizi yapılmadan kesin bir sonuca varılamaz.
+The decrease in the number of events and the improvement in response time are close to each other. This suggests that a significant part of the performance gain comes from the reduced amount of data processed and sent.
 
-### 2.4 Ölçümün sınırları
+Because the test was run on a single computer and Node.js was the heavy user of the processor, the bottleneck is most likely in the Node.js layer. In particular, processing the data and converting it to JSON may have increased the processor load. However, no definite conclusion can be reached without a detailed profiling analysis.
 
-- Her şey tek bilgisayarda çalıştığı için internet gecikmesi sonuçlara dahil değildir.
-- Bir "önce" ölçümünde bilgisayar uykuya geçti ve 10 istek hata verdi. Bu ölçüm sayılmadı, yerine yenisi alındı.
-- Uykudan sonra alınan iki ölçüm yaklaşık 1,6 kat yavaştı, nedeni doğrulanmadı. Buna rağmen önce/sonra oranı üç çiftte de yaklaşık 4,7 kaldı.
+### 2.4 Limitations of the measurement
+
+- Everything ran on one computer, so internet latency is not included in the results.
+- During one "before" run the computer went to sleep and 10 requests failed. That run was discarded and replaced with a new one.
+- The two runs taken after the sleep were about 1.6 times slower; the cause was not confirmed. Even so, the before/after ratio stayed at about 4.7 in all three pairs.
 
 ---
 
-## 3. Docker imajı
+## 3. Docker image
 
-Yalnızca [Docker Desktop](https://www.docker.com/products/docker-desktop/) gerekir. Tek komut uygulamayı, PostGIS veritabanını ve örnek verileri başlatır:
+Only [Docker Desktop](https://www.docker.com/products/docker-desktop/) is needed. One command starts the application, the PostGIS database and the sample data:
 
 ```bash
 git clone https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE.git
@@ -144,95 +146,95 @@ cd GMT458-Final-Project-DiDE
 docker compose -f docker-compose.demo.yml up --build
 ```
 
-Adres: http://localhost:3002 (ilk açılış denenen bilgisayarda 84 saniye sürdü)
+Address: http://localhost:3002 (the first start took 84 seconds on the computer where it was tested)
 
-| Hesap | Rol | Şifre |
+| Account | Role | Password |
 |---|---|---|
-| `demo_user` | Olay ekleyebilir | `DideDemo.2026` |
-| `demo_supervisor` | Yönetim panelini açar | `DideDemo.2026` |
+| `demo_user` | Can add events | `DideDemo.2026` |
+| `demo_supervisor` | Opens the administration panel | `DideDemo.2026` |
 
-Şifreler herkese açık olduğundan site yalnızca çalıştığı bilgisayardan açılır.
+These passwords are public, so the site can only be opened from the computer it runs on.
 
-![Docker ile çalışan DiDe: altı örnek olay Ankara'da tek küme olarak görünüyor](images/ss/docker-demo-harita.png)
+![DiDe running with Docker: six sample events shown as one cluster in Ankara](images/ss/docker-demo-harita.png)
 
-- [Dockerfile](Dockerfile) yalnızca uygulamayı paketler (Node.js 24, 378 MB). PostGIS ayrı konteynerde çalışır.
-- Uygulama root olmayan kullanıcıyla çalışır, sağlığı `/health` adresinden izlenir.
-- İmajda şifre veya `.env` yoktur. Veritabanı şifresi ve anahtarlar ilk açılışta rastgele üretilir.
-- Rotalama ve e-posta gönderimi bu denemede kapalıdır.
+- The [Dockerfile](Dockerfile) packages only the application (Node.js 24, 378 MB). PostGIS runs in a separate container.
+- The application runs as a non-root user, and its health is monitored through `/health`.
+- The image contains no passwords and no `.env` file. The database password and keys are generated randomly at first start.
+- Routing and e-mail sending are off in this demo.
 
-Durdurma, verileri silme ve port değiştirme: [docker/README.md](docker/README.md)
+How to stop it, delete the data or change the port: [docker/README.md](docker/README.md)
 
 ---
 
-## 4. Yayın ve HTTPS
+## 4. Deployment and HTTPS
 
 **Site:** https://dide-gmt458-v7bt.onrender.com
 
-| Parça | Nerede çalışıyor? |
+| Part | Where it runs |
 |---|---|
-| Uygulama | Render, ücretsiz plan, Frankfurt ([render.yaml](render.yaml)) |
-| PostGIS veritabanı | Neon, ücretsiz plan, Frankfurt |
-| SSL sertifikası | Render otomatik alır ve yeniler, `http://` istekleri `https://` adresine yönlenir |
+| Application | Render, free plan, Frankfurt ([render.yaml](render.yaml)) |
+| PostGIS database | Neon, free plan, Frankfurt |
+| SSL certificate | Issued and renewed automatically by Render; `http://` requests are redirected to `https://` |
 
-Render'ın kendi ücretsiz veritabanı 30 gün sonra kapandığı için veritabanı Neon'da tutuldu. Kurulum adımları: [render/README.md](render/README.md)
+The database is on Neon because Render's own free database expires after 30 days. Setup steps: [render/README.md](render/README.md) (in Turkish)
 
-![Canlı site HTTPS üzerinden açık, test_user ile giriş yapılmış](images/ss/https-canli-site.png)
+![Live site open over HTTPS, logged in as test_user](images/ss/https-canli-site.png)
 
-### 4.1 HTTPS neden gerekli?
+### 4.1 Why is HTTPS needed?
 
-Site HTTP üzerinden yayınlansaydı tarayıcı konum bilgime erişimi engelleyeceği için mevcut konumumu kullanarak olay ekleyemezdim. Bu nedenle DiDe'nin coğrafi veri toplama işlevi için HTTPS kullanılması gereklidir.
+If the site were served over HTTP, the browser would block access to my location, so I could not add an event using my current position. For this reason, HTTPS is necessary for DiDe's geospatial data collection function.
 
-### 4.2 Sahada deneme ve konum doğruluğu
+### 4.2 Field trial and location accuracy
 
-Canlı sitede konum izni verilip bulunulan yere "Yol hasarı" türünde bir test olayı eklendi. Mavi daire, tarayıcının bildirdiği doğruluk payını gösterir.
+On the live site, location permission was granted and a test event of type "Yol hasarı" (road damage) was added at the current position. The blue circle shows the accuracy reported by the browser.
 
-![HTTPS üzerinden alınan canlı konum ve doğruluk dairesi](images/ss/https-canli-konum.png)
+![Live location obtained over HTTPS, with its accuracy circle](images/ss/https-canli-konum.png)
 
-![Konumla kaydedilen test olayı, Olay ID 1](images/ss/https-canli-olay.png)
+![Test event saved with the location, event ID 1](images/ss/https-canli-olay.png)
 
-Telefonlar GPS sayesinde genellikle daha hassas konum verdiği için saha çalışmasına daha uygundur. Konum doğruluğu, toplanan verinin kalitesini büyük ölçüde etkiler. Dizüstü bilgisayarla yaptığım denemede doğruluk dairesi hem parkı hem de 1. TBMM Caddesi'ni kapsadı, yani hasarın tam yeri yalnızca konumdan anlaşılmıyordu. Oysa hasar veya çevre kirliliği gibi müdahale gerektiren bir olayın yeri doğru gösterilirse sorun daha kolay giderilir.
+Phones are more suitable for field work because they usually provide a more precise location thanks to GPS. Location accuracy greatly affects the quality of the collected data. In my trial with a laptop, the accuracy circle covered both the park and 1. TBMM Street, so the exact place of the damage could not be understood from the location alone. If the place of an event that needs intervention, such as damage or environmental pollution, is shown correctly, the problem can be resolved more easily.
 
-### 4.3 Ücretsiz sunucunun sınırları
+### 4.3 Limits of the free server
 
-Ücretsiz sunucunun en çok zorlayacak sınırı, kullanılmadığı süre boyunca uyku moduna geçmesidir (cold start). Sahada veri toplamak isteyen kullanıcı, sunucunun yeniden aktifleşmesini beklemek zorunda kalabilir. Özellikle acil olayların bildirilmesinde ve internet bağlantısının zayıf olduğu bölgelerde bu gecikme, veri toplama sürecini olumsuz etkileyebilir.
+The most challenging limit of the free server is that it goes into sleep mode while it is not used (cold start). A user who wants to collect data in the field may have to wait for the server to become active again. This delay can negatively affect the data collection process, especially when reporting urgent events and in areas with a weak internet connection.
 
-Diğer sınırlar: siteden yeni üye kaydı tamamlanamaz (doğrulama e-postası kurulmadı), rotalama kapalıdır, veritabanı 1 GB ile sınırlıdır.
+Other limits: new users cannot complete sign-up on the site (verification e-mail is not set up), routing is off, and the database is limited to 1 GB.
 
 ---
 
-## 5. GitHub Actions ile CI/CD
+## 5. CI/CD with GitHub Actions
 
 ```mermaid
 flowchart LR
-    A[git push] --> B[API testleri]
-    A --> C[Docker imajı]
-    B --> D{İkisi de geçti mi?}
+    A[git push] --> B[API tests]
+    A --> C[Docker image]
+    B --> D{Did both pass?}
     C --> D
-    D -- Evet --> E[Render yeni sürümü yayınlar]
-    D -- Hayır --> F[Site eski sürümle açık kalır]
+    D -- Yes --> E[Render deploys the new version]
+    D -- No --> F[Site stays on the old version]
 ```
 
-**Sürekli entegrasyon (CI).** Her push'ta iki iş yan yana çalışır ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
+**Continuous integration (CI).** Two jobs run side by side on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
 
-- **API testleri:** Uygulama gerçek bir PostGIS veritabanıyla başlatılır ve 11 test çalışır. Testler bbox filtresini, geçersiz bbox'ı, girişi, olay eklemeyi, Ankara sınırını ve fotoğraf yedeğini sınar ([test/api.test.js](test/api.test.js)).
-- **Docker imajı:** İmaj sıfırdan kurulur, ana sayfa ve bbox sorgusu denenir.
+- **API tests** (job "API testleri"): The application starts with a real PostGIS database and 11 tests run. They cover the bbox filter, invalid bbox values, login, adding events, the Ankara boundary and the photo backup ([test/api.test.js](test/api.test.js)).
+- **Docker image** (job "Docker imajı"): The image is built from scratch, then the home page and a bbox query are checked.
 
-**Sürekli yayın (CD).** `render.yaml` içindeki `autoDeployTrigger: checksPass` ayarı sayesinde Render, yayın dalına gönderilen sürümü yalnızca iki iş de başarılıysa yayınlar. Bu yüzden GitHub'da sunucu şifresi saklamak gerekmez.
+**Continuous deployment (CD).** With `autoDeployTrigger: checksPass` in `render.yaml`, Render deploys a version pushed to the deployment branch only if both jobs succeed. No server password has to be stored on GitHub.
 
-| Deneme (29 Aralık 2026) | Testler | Yayın |
+| Trial (29 December 2026, Türkiye time) | Tests | Deployment |
 |---|---|---|
-| [Normal push](https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE/actions/runs/52527518802) | ✅ 16:10:12'de bitti | 16:10:16'da başladı, 16:11:03'te tamamlandı |
-| [Bir test bilerek bozuldu](https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE/actions/runs/52528329057) | ❌ API testleri başarısız | Başlamadı, site eski sürümle açık kaldı |
+| [Normal push](https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE/actions/runs/52527518802) | ✅ finished at 16:10:12 | Started at 16:10:16, completed at 16:11:03 |
+| [One test broken on purpose](https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE/actions/runs/52528329057) | ❌ API tests failed | Did not start; the site stayed on the old version |
 
-![Başarılı ilk GitHub Actions çalıştırması](images/ss/github-actions-ci.png)
+![First successful GitHub Actions run](images/ss/github-actions-ci.png)
 
-![Bilerek bozulan test: API testleri başarısız, yayın yapılmadı](images/ss/github-actions-basarisiz-test.png)
+![Test broken on purpose: API tests failed and nothing was deployed](images/ss/github-actions-basarisiz-test.png)
 
 > ✍️ **YAZILACAK (Zeynep):** Bu otomasyon olmasaydı, hatalı bir bbox sorgusu canlı siteye ulaştığında sahadaki kullanıcı ne yaşardı? (1-2 cümle)
 
 ---
 
-## 6. Yapay zekâ kullanımı
+## 6. AI usage
 
 > ✍️ **YAZILACAK (Zeynep), en fazla 1 sayfa.** Yazının burada mı, ayrı dosyada mı olacağı hocanın cevabına bağlı.
 >
@@ -249,11 +251,11 @@ flowchart LR
 
 ---
 
-## 8. Kaynaklar
+## 8. References
 
 1. Yang, C., Wong, D. W., Yang, R., Kafatos, M., & Li, Q. (2005). Performance-improving techniques in web-based GIS. *International Journal of Geographical Information Science, 19*(3), 319–342. https://doi.org/10.1080/13658810412331280202
 2. Giuliani, G., Dubois, A., & Lacroix, P. (2013). Testing OGC Web Feature and Coverage Service performance: Towards efficient delivery of geospatial data. *Journal of Spatial Information Science, 7*, 1–23. https://doi.org/10.5311/JOSIS.2013.7.112
 
-## Lisans
+## License
 
-Orijinal projede olduğu gibi [GNU General Public License v3.0](LICENSE).
+[GNU General Public License v3.0](LICENSE), as in the original project.
