@@ -260,9 +260,7 @@ I used AI not only to have code written, but also to understand the causes of th
 
 ## 7. Pull request
 
-Branch: [`2220674026-bbox-performance`](https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE/tree/2220674026-bbox-performance)
-
-Pull request to the original repository: [banbar/GMT458-Final-Project-DiDE](https://github.com/banbar/GMT458-Final-Project-DiDE/pulls?q=is%3Apr+head%3A2220674026-bbox-performance)
+The contribution is ready on the branch [`2220674026-bbox-performance`](https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE/tree/2220674026-bbox-performance). Each part is a separate commit, so the bbox change can be integrated on its own. A pull request to the [original repository](https://github.com/banbar/GMT458-Final-Project-DiDE) will follow if the instructor invites one.
 
 ---
 
