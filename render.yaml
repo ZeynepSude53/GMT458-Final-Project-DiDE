@@ -1,0 +1,58 @@
+# Render yayın ayarı (Claude ile birlikte yazıldı)
+# Render bu dosyayı okuyup siteyi kurar. Adım adım anlatım: render/README.md
+# Burada gizli değer yoktur: "sync: false" olanları Render panelinde siz yazarsınız,
+# "generateValue: true" olanı Render rastgele üretir.
+services:
+  - type: web
+    name: dide-gmt458
+    runtime: docker          # kökteki Dockerfile kullanılır
+    plan: free
+    region: frankfurt        # Türkiye'ye en yakın bölge; Neon veritabanı da Frankfurt'ta olmalı
+    dockerCommand: node render/baslat.js
+    healthCheckPath: /health # yeni sürüm sağlıklı cevap vermeden eskisi kapatılmaz
+    autoDeployTrigger: checksPass # push sonrası yalnızca GitHub Actions testleri geçerse yayınla
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPERVISOR_PASSWORD
+        sync: false
+      - key: TEST_USER_PASSWORD
+        sync: false
+      # Oturum ve e-posta şifreleme anahtarları bundan türetilir. Sonradan değiştirmeyin.
+      - key: APP_SECRET
+        generateValue: true
+
+      - key: NODE_ENV
+        value: production    # oturum çerezi yalnızca HTTPS üzerinden gönderilir
+      - key: UPLOADS_IN_DB
+        value: "true"        # ücretsiz planda disk kalıcı değil; bkz. upload_backup.js
+      - key: PGPOOL_MAX
+        value: "10"
+      - key: SITE_TITLE
+        value: DiDe
+      - key: SITE_LOGO_URL
+        value: /DiDe-Logo.png
+      - key: DEFAULT_LANG
+        value: TR
+      - key: CASE_STUDY
+        value: Hacettepe     # Ankara il sınırı
+      - key: MAP_INITIAL_LAT
+        value: "39.8900"
+      - key: MAP_INITIAL_LNG
+        value: "32.7900"
+      - key: MAP_INITIAL_ZOOM
+        value: "12"
+      - key: restrictGNSS
+        value: "False"
+      - key: OPEN_DATA
+        value: "False"
+      - key: EVENT_TYPE_VALIDITY_UNITS
+        value: seconds
+      - key: VERIFY_EMAIL_TEXT
+        value: terms_conditions.html
+      - key: LICENSE_CITIZEN
+        value: citizen_license.txt
+      - key: LICENSE_EXPERT
+        value: expert_license.txt
+      - key: LICENSE_SUPERVISOR
+        value: supervisor_license.txt
