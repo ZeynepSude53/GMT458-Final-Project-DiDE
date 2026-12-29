@@ -50,8 +50,8 @@ Giuliani et al. (2013) [2] emphasize that the performance of geospatial services
 
 | Decision | Reason |
 |---|---|
-| The bbox parameter is optional | ✍️ **YAZILACAK (Zeynep):** bbox zorunlu olsaydı supervisor'ın olay tablosunda ne eksik kalırdı? |
-| The request is sent when the map movement ends | ✍️ **YAZILACAK (Zeynep):** İstek hareket sırasında sürekli gönderilseydi ne olurdu? |
+| The bbox parameter is optional | If the bbox were mandatory, the supervisor could see only the events inside the specified geographic area and could not follow events in other regions. This would break the functionality of the existing events table. |
+| The request is sent when the map movement ends | If requests were sent continuously while the map moves, unnecessary network traffic would occur, the server and database load would increase, and the map could become less responsive to use. |
 | The visible area is requested with a 25% margin on each side | It prevents repeated API requests during small map movements. Slightly more data is fetched, but requests are less frequent. Because the queried area grows to about 2.25 times its size, 25% is a starting value. |
 
 Measures of success: lower response time and response size, and more requests per second.
@@ -230,7 +230,7 @@ flowchart LR
 
 ![Test broken on purpose: API tests failed and nothing was deployed](images/ss/github-actions-basarisiz-test.png)
 
-> ✍️ **YAZILACAK (Zeynep):** Bu otomasyon olmasaydı, hatalı bir bbox sorgusu canlı siteye ulaştığında sahadaki kullanıcı ne yaşardı? (1-2 cümle)
+If a faulty bbox query reached the live site, a user in the field could see the events in their area incompletely or incorrectly, or might not see them at all. This could negatively affect the monitoring of events and decision-making in the field. Automated tests make it possible to detect such errors before they reach the live environment.
 
 ---
 
