@@ -4735,8 +4735,32 @@ app.get('/api/event_types', requireAuth, async (req, res) => {
   }
 });
 
+/* bbox = "batı,güney,doğu,kuzey" (WGS84 derece). Claude ile birlikte yazıldı.
+   Parametre yoksa null döner (tüm olaylar), geçersizse hata fırlatır. */
+function parseBbox(raw) {
+  if (raw === undefined) return null;
+  const parts = String(raw).split(',');
+  const nums = parts.map(Number);
+  const [west, south, east, north] = nums;
+  const ok = parts.length === 4
+    && parts.every((p) => p.trim() !== '')
+    && nums.every(Number.isFinite)
+    && west >= -180 && east <= 180 && south >= -90 && north <= 90
+    && west < east && south < north;
+  if (!ok) throw new Error('invalid bbox');
+  return nums;
+}
+
 app.get('/api/events_all', tryAuth, async (req, res) => {
   const isAnon = !req.user;
+
+  // bbox isteğe bağlıdır: harita görünen alanı ister, supervisor tablosu tüm olayları.
+  let bbox;
+  try {
+    bbox = parseBbox(req.query.bbox);
+  } catch {
+    return res.status(400).json({ error: 'invalid_bbox', message: 'bbox: west,south,east,north (WGS84)' });
+  }
 
   if (isAnon) {
     const showGood = SHOW_GOOD_EVENTS_ON_LOGIN;
@@ -4756,6 +4780,9 @@ app.get('/api/events_all', tryAuth, async (req, res) => {
     const myId = req.user?.id || 0;
     const myUser = req.user?.username || '';
     
+    // && : iki geometrinin sınır kutuları kesişiyor mu? event(geom) üzerindeki GiST indeksini kullanabilir.
+    const bboxSql = bbox ? 'AND o.geom && ST_MakeEnvelope($4, $5, $6, $7, 4326)' : '';
+
     const r = await pool.query(
       `
       SELECT
@@ -4788,9 +4815,10 @@ app.get('/api/events_all', tryAuth, async (req, res) => {
       FROM event o
       LEFT JOIN event_type l ON l.event_type_id = o.event_type
       WHERE COALESCE(o.active, true) = true
+        ${bboxSql}
       ORDER BY o.event_id DESC
       `,
-      [myId, myUser, myId]
+      [myId, myUser, myId, ...(bbox || [])]
     );
 
     let rows = r.rows.map((row) => {
