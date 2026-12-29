@@ -113,7 +113,7 @@ test('bbox varsa yalnızca kutunun içindeki olaylar gelir', async () => {
 });
 
 test('bbox içinde olay yoksa boş liste gelir', async () => {
-  assert.deepEqual(await getEvents('?bbox=0,0,1,1'), ['bilerek hatalı']);
+  assert.deepEqual(await getEvents('?bbox=0,0,1,1'), []);
 });
 
 test('geçersiz bbox 400 döndürür', async (t) => {
