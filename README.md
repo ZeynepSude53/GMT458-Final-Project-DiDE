@@ -141,7 +141,7 @@ The test was run on a single computer and Node.js was the heavy user of the proc
 Only [Docker Desktop](https://www.docker.com/products/docker-desktop/) is needed. One command starts the application, the PostGIS database and the sample data:
 
 ```bash
-git clone https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE.git
+git clone -b 2220674026-bbox-performance https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE.git
 cd GMT458-Final-Project-DiDE
 docker compose -f docker-compose.demo.yml up --build
 ```
@@ -258,7 +258,9 @@ I used AI not only to have code written, but also to understand the causes of th
 
 ## 7. Pull request
 
-> ✍️ **EKLENECEK:** Öğrenci numarasıyla başlayan dal ve pull request bağlantısı
+Branch: [`2220674026-bbox-performance`](https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE/tree/2220674026-bbox-performance)
+
+> ✍️ **EKLENECEK:** Pull request bağlantısı
 
 ---
 
