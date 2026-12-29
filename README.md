@@ -126,7 +126,7 @@ After the optimization, the mean response time fell from 719 ms to 154 ms, while
 
 The decrease in the number of events and the improvement in response time are close to each other. This suggests that a significant part of the performance gain comes from the reduced amount of data processed and sent.
 
-Because the test was run on a single computer and Node.js was the heavy user of the processor, the bottleneck is most likely in the Node.js layer. In particular, processing the data and converting it to JSON may have increased the processor load. However, no definite conclusion can be reached without a detailed profiling analysis.
+The test was run on a single computer and Node.js was the heavy user of the processor. This suggests that the bottleneck is most likely in the Node.js layer. In particular, processing the data and converting it to JSON may have increased the processor load. However, no definite conclusion can be reached without a detailed profiling analysis.
 
 ### 2.4 Limitations of the measurement
 
