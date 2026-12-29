@@ -106,7 +106,7 @@ After running the H3 SQL file in the database, the resulting table name must be 
 
 ## Integration into the System — Step by Step
 
-> **Prerequisite:** The DiDe system must be running and the PostgreSQL database must be set up. For installation instructions, see the [README.md](../README.md) in the project root directory.
+> **Prerequisite:** The DiDe system must be running and the PostgreSQL database must be set up. For installation instructions, see the [DiDe setup guide](../docs/DiDe_original_README.md).
 
 ### Step 1: Run SQL Files in the Database
 
