@@ -1,630 +1,259 @@
-<<<<<<< HEAD
-# DiDe
+# DiDe: Haritada yalnızca görünen alanın olaylarını yüklemek
 
-<div align="center">
+**GMT 458 Web GIS, final projesi** · Zeynep Sude · Hacettepe Üniversitesi · Ocak 2027
 
-![DiDe Logo](https://img.shields.io/badge/DiDe-Location--Based%20Reporting%20Platform-blue?style=for-the-badge)
+DiDe (Digital Detectives of Environment), harita üzerinden olay bildirimi yapılan katılımcı bir Web GIS uygulamasıdır (Node.js/Express, PostgreSQL/PostGIS, Leaflet). Bu çalışma, [banbar/GMT458-Final-Project-DiDE](https://github.com/banbar/GMT458-Final-Project-DiDE) reposunun geliştirilmiş bir kopyasıdır (fork).
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)](https://www.gnu.org/licenses/gpl-3.0)
-[![Node.js](https://img.shields.io/badge/Node.js-22+-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-13+-316192?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Bootstrap](https://img.shields.io/badge/Bootstrap-5.x-7952B3?style=for-the-badge&logo=bootstrap&logoColor=white)](https://getbootstrap.com/)
+| | |
+|---|---|
+| **Canlı site** | https://dide-gmt458-v7bt.onrender.com (15 dakika boş kalınca uyur, ilk açılış yaklaşık 1 dakika sürer) |
+| **Docker ile deneme** | `docker compose -f docker-compose.demo.yml up --build`, ardından http://localhost:3002 |
+| **Ana sonuç** | Ortalama yanıt süresi 719 ms'den 154 ms'ye, yanıt boyutu 266 KB'tan 53 KB'a indi |
+| **DiDe kurulum kılavuzu** | [docs/DiDe_original_README.md](docs/DiDe_original_README.md) (orijinal README) |
 
-**An open-source, location-based event reporting and monitoring platform built on PostgreSQL/PostGIS. Users submit reports via web or mobile, and administrators track and manage them through an interactive map interface.**
+Kod ve teknik açıklamalar Claude ile birlikte yazıldı. Problem tanımı, tasarım kararları ve sonuçların yorumu Zeynep Sude'ye aittir.
 
-[Features](#features) •
-[Quick Start (Localhost)](#quick-start--localhost) •
-[Production Deployment (Ubuntu)](#production-deployment--ubuntu-server) •
-[Data Integration](#data-integration--case-study) •
-[WFS Service](#wfs-service-setup) •
-[Environment Variables](#environment-variables)
+## İçindekiler
 
-</div>
-
-
----
----
-
-## Table of Contents
-
-- [Features](#features)
-- [Tech Stack](#tech-stack)
-- [System Requirements](#system-requirements)
-- [Environment Variables](#environment-variables)
-- [Quick Start (Localhost)](#quick-start--localhost)
-- [Adding Supervisors and Users](#adding-supervisors-and-users)
-- [Production Deployment (Ubuntu Server)](#production-deployment--ubuntu-server)
-- [Data Integration (Case Study)](#data-integration--case-study)
-- [WFS Service Setup](#wfs-service-setup)
-- [Security](#security)
-- [Project Structure](#project-structure)
+1. [Katkı: görünen alana göre olay yükleme](#1-katkı-görünen-alana-göre-olay-yükleme)
+2. [JMeter ile performans ölçümü](#2-jmeter-ile-performans-ölçümü)
+3. [Docker imajı](#3-docker-imajı)
+4. [Yayın ve HTTPS](#4-yayın-ve-https)
+5. [GitHub Actions ile CI/CD](#5-github-actions-ile-cicd)
+6. [Yapay zekâ kullanımı](#6-yapay-zekâ-kullanımı)
+7. [Pull request](#7-pull-request)
+8. [Kaynaklar](#8-kaynaklar)
 
 ---
 
-## Features
+## 1. Katkı: görünen alana göre olay yükleme
 
-**Map-Based Event Management** — Interactive map using Leaflet.js, report submission by clicking on the map or using live location, marker clustering.
+### 1.1 Problem
 
-**Multimedia Support** — Photo/video upload, direct camera capture, video recording, lightbox preview.
+Mevcut problem, `/api/events_all` endpoint'inin, kullanıcının haritada görüntülediği konumdan bağımsız olarak tüm aktif olayları getirmesidir. Örneğin kullanıcı Ankara'yı incelerken İstanbul, İzmir ve diğer şehirlerdeki olayların verileri de gereksiz yere sunucudan istemciye gönderiliyor.
 
-**Voice Input** — Voice descriptions using the Web Speech API.
+Bu durum şunlara neden olabilir:
 
-**Role-Based Access Control** — User (submit reports), Supervisor (manage all reports, event types, users, and existing data integration).
+- gereksiz veri transferi,
+- sunucu yükünün artması,
+- haritanın daha geç yüklenmesi,
+- istemci tarafında gereksiz kaynak kullanımı,
+- veri miktarı arttıkça ölçeklenebilirlik problemleri.
 
-**Filtering & Export** — Filter by date range, event type, user, email domain; GeoJSON export.
+### 1.2 Literatürdeki yeri
 
-**Multi-Language Support** — Dynamic language system (default language configurable via `.env`; TR, EN, IT and more can be added).
+> ✍️ **YAZILACAK (Zeynep), Yang ve ark. (2005) [1]:** Makale Web GIS performansını neyin düşürdüğünü söylüyor? Bu, DiDe'deki hangi durumla aynı? (1-2 cümle)
 
-**Existing Data Integration** — Display existing geographic data from PostgreSQL (buildings, roads, etc.) on the map as Public or Private layers.
+> ✍️ **YAZILACAK (Zeynep), Giuliani ve ark. (2013) [2]:** Makaleye göre bir servisin performansı neden ölçülmeli? Sen bu nedenle ne yaptın? (1-2 cümle)
 
-**Aggregation Layer** — Hexagonal grid-based region selection and region-based event management.
+### 1.3 Tasarım kararları
 
-**Raster Layer Support** — Display GeoTIFF files as background layers on the map.
+| Karar | Gerekçe |
+|---|---|
+| bbox parametresi isteğe bağlıdır | ✍️ **YAZILACAK (Zeynep):** bbox zorunlu olsaydı supervisor'ın olay tablosunda ne eksik kalırdı? |
+| İstek, harita hareketi sona erdiğinde gönderilir | ✍️ **YAZILACAK (Zeynep):** İstek hareket sırasında sürekli gönderilseydi ne olurdu? |
+| Görünen alan her kenardan %25 geniş istenir | Küçük harita hareketlerinde tekrar API isteği gönderilmesini önler. Biraz daha fazla veri çekilir, ancak istek sıklığı azalır. Sorgulanan alan yaklaşık 2,25 katına çıktığı için %25 bir başlangıç değeridir. |
 
-**Security** — JWT tokens, 2FA/TOTP, email verification, bcrypt password hashing, XSS and SQL injection protection.
+Başarı ölçüsü: yanıt süresinde ve yanıt boyutunda azalma, saniyedeki istek sayısında artış.
 
----
+### 1.4 Nasıl çalışıyor?
 
-## Tech Stack
-
-| Category | Technology |
-|----------|-----------|
-| Backend | Node.js, Express.js |
-| Database | PostgreSQL + PostGIS |
-| Authentication | JWT, bcrypt, Speakeasy (TOTP) |
-| Frontend | Vanilla JavaScript, Bootstrap 5, Leaflet.js |
-| Email | Nodemailer |
-| File Handling | Multer |
-
----
-
-## System Requirements
-
-### For Localhost (Local Development)
-
-- **Node.js** v18 or higher (v22+ recommended)
-- **PostgreSQL** v13 or higher + **PostGIS** extension
-- **npm**
-- **pgAdmin 4** — Required for running SQL queries on your local machine. Download from [pgadmin.org](https://www.pgadmin.org/download/).
-- **OS:** Windows, Linux, or macOS
-
-> **Note for localhost users:** All SQL operations in this guide (creating databases, running table scripts, adding data) are performed through the **pgAdmin 4** graphical interface. Instructions below describe exactly where to click in pgAdmin 4.
-
-### For Production (Ubuntu Server)
-
-- **Ubuntu** 22.04 or 24.04 LTS
-- **A registered domain name** — Required to obtain an SSL certificate. Without a domain, HTTPS/SSL cannot be configured.
-- All other dependencies (Node.js, PostgreSQL, Nginx, etc.) are installed automatically by the setup script.
-
-> **Note for production users:** All SQL operations on Ubuntu Server are performed through the **terminal** (psql command-line tool). There is no graphical interface on the server.
-
-#### PostgreSQL Installation (Localhost only)
-
-**Linux (Ubuntu/Debian):**
-```bash
-sudo apt update
-sudo apt install postgresql postgresql-contrib postgis
-sudo systemctl start postgresql
-sudo systemctl enable postgresql
-```
-
-**macOS:**
-```bash
-brew install postgresql postgis
-brew services start postgresql
-```
-
-**Windows:** Download and install from [postgresql.org](https://www.postgresql.org/download/windows/). Install PostGIS via Stack Builder.
-
-#### pgAdmin 4 Installation (Localhost only)
-
-Download and install pgAdmin 4 from [pgadmin.org/download](https://www.pgadmin.org/download/). It is available for Windows, macOS, and Linux.
-
-After installation, open pgAdmin 4 and connect to your local PostgreSQL server:
-1. In the left panel, right-click **Servers** → **Register** → **Server**
-2. Under the **General** tab, give it a name (e.g. `Local`)
-3. Under the **Connection** tab: Host = `127.0.0.1`, Port = `5432`, Username = `postgres`
-4. Enter your PostgreSQL password and click **Save**
-
----
-
-## Environment Variables
-
-Create a `.env` file in the project root directory. Parameters marked as **hardcoded** do not need to be added to `.env` — they are set automatically in the application code.
-
-```env
-# ── SERVER ──
-PORT=3000                                          # Port the application runs on
-                                                   # Example: PORT=3000
-CORS_ORIGIN=http://localhost:3000                  # Comma-separated list of allowed frontend origins
-                                                   # Example (production): CORS_ORIGIN=https://yourdomain.com
-
-# ── POSTGRESQL DATABASE ──
-PGUSER=postgres                                    # PostgreSQL username
-PGPASSWORD=your_password                           # Enter your PostgreSQL password
-PGDATABASE=dide_db                                 # Enter your Name of the database
-PGPOOL_MAX=150                                     # Max number of DB connections in the pool
-                                                   
-
-# ── JWT SECURITY ──
-JWT_SECRET=dev-secret                              # Secret key used to sign JWT tokens — must be a long random string in production
-                                                   #You can write whatever you want in this section, but write something that's not easily guessable.
-                                                   # Example: JWT_SECRET=xK9#mP2$qL8vRn5wYz
-# ── EMAIL VERIFICATION ──
-VERIFY_EMAIL_TEXT=terms_conditions.html            # HTML file displayed during email verification
-                                                   # Example: VERIFY_EMAIL_TEXT=terms_conditions.html
-# ── SMTP EMAIL ──
-SMTP_HOST=smtp.gmail.com                           # SMTP server hostname
-SMTP_PORT=587                                      
-SMTP_USER=your@gmail.com                           # Enter Sender email address
-SMTP_PASS=app_password                             # SMTP password or Gmail App Password  Example: SMTP_PASS=abcdefghijklmnop
-SMTP_FROM_NAME=DiDe                                # Display name shown in the From field of outgoing emails
-SMTP_FROM_EMAIL=your@gmail.com                     # Enter the same Sender email address
-                                                  
-# ── SITE SETTINGS ──
-SITE_TITLE=DiDe                                    # Browser tab title and page heading
-SITE_LOGO_URL=/DiDe-Logo.png                       # Path to the logo 
-
-# ── ALLOWED EMAIL DOMAINS FOR REGISTRATION ──
-ALLOWED_EMAIL_DOMAIN=                              # Semicolon-separated list of allowed email domains; leave empty to allow all
-                                                   # Example: ALLOWED_EMAIL_DOMAIN=hacettepe.edu.tr;gmail.com
-# ── MAP SETTINGS ──
-MAP_INITIAL_LAT=45.4642                            # Map center latitude on first load for Milano (45.4642)
-MAP_INITIAL_LNG=9.1900                             # Map center longitude on first load for Milano (9.1900)
-MAP_INITIAL_ZOOM=12                                # Initial zoom level (1 = world, 12= Campus, 18 = street level)
-
-# ── LANGUAGE SETTING ──
-DEFAULT_LANG=IT                                    # Default UI language; must match a file name in the i18n/ folder  
-                                                   # Example: TR, IT
-# ── CASE STUDY (RASTER LAYER) ──
-CASE_STUDY=Milano                                  # Folder name under case_study/; TIF files are read from case_study/<CASE_STUDY>/raw_data/Raster/
-                                                   # Example: CASE_STUDY=Ankara  → reads from case_study/Ankara/raw_data/Raster/
-# ── GIS / AGGREGATION SETTINGS ──
-AGGREGATION_LAYER=                                 # PostGIS table name for the aggregation/hexagonal grid layer; leave empty to disable
-                                                   # Example: AGGREGATION_LAYER=h3_milan
-Display_Attribute=                                 # Column(s) shown in the aggregation grid info popup (semicolon-separated)
-                                                   # Example: Display_Attribute=h3_index;district_name
-
-# ── QFIELD SYNC ──
-QFIELD_SYNC_ROOT=                                  # Absolute path to the QField sync folder; leave empty to disable
-                                                   # Example: QFIELD_SYNC_ROOT=/var/www/dide/qfield-sync
-
-                                                   
-# Restrict GNSS? False: Data input by clicking on the map is okay.
-restrictGNSS=False
-
-OPEN_DATA=False
-LICENSE_CITIZEN=citizen_license.txt
-LICENSE_EXPERT=expert_license.txt
-LICENSE_SUPERVISOR=expert_license.txt
-
-EMAIL_ENCRYPTION_KEY=cbd22be5476baa21cd11402858bfdde4699d022d90ad83b9246f5f9936fd341e
-
-# ? (EVENT_TYPE_VALIDITY_UNITS=days;months;seconds)
-EVENT_TYPE_VALIDITY_UNITS=seconds
-```
-
-> **For Gmail users:** Enable 2-Step Verification in your Google Account, then generate an App Password at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords) and use it as `SMTP_PASS`.
-
----
-
-## Quick Start — Localhost
-
-Follow these steps in order to clone the project and run it on your local machine.
-
-### Step 1: Clone the Repository
-
-```bash
-git clone https://github.com/Digital-Detectives-of-Environment/DiDe-Web.git
-cd DiDe-Web/
-```
-
-### Step 2: Install NPM Packages
-
-```bash
-npm install
-```
-
-### Step 3: Create the Database and Core Tables (pgAdmin 4)
-
-All database operations on localhost are done through **pgAdmin 4**.
-
-**3a — Create the database:**
-1. Open pgAdmin 4 and connect to your local server
-2. In the left panel, right-click **Databases** → **Create** → **Database**
-3. Enter `dide_db` as the database name and click **Save**
-
-
-**3b — Create the core tables:**
-1. In pgAdmin 4, with `dide_db` selected, open the **Query Tool**
-2. Click **File** → **Open File** in the Query Tool toolbar
-3. Navigate to `docs/initial_setup/1_database_tables.sql` and open it
-4. Click **▶ Execute** (or press `F5`) to run the script
-
-This creates the `users`, `event_type`, and `event` tables.
-
-### Step 4: Create the `.env` File
-
-Create a `.env` file in the project root directory. For all parameters and their descriptions, see the [Environment Variables](#environment-variables) section above.
-
-### Step 5: Start the Application
-
-```bash
-npm start
-```
-
-Open your browser and navigate to `http://localhost:3000`. The system will be up and running.
-
----
-
-## Adding Supervisors and Users
-
-When the system is first installed, there are no users. Users and supervisors must be added manually.
-
-### Adding Regular Users
-
-**Method 1 — Via the Registration Screen:**
-Go to the site and click the **Sign Up** button to create a new user.
-
-**Method 2 — Batch SQL Import:**
-
-*On localhost (pgAdmin 4):*
-1. Open pgAdmin 4 → select `dide_db` → open the **Query Tool**
-2. Click **File** → **Open File**, navigate to `docs/initial_setup/2_example_experts.sql`, and open it
-3. Click **▶ Execute** to run. This adds 8 test users (default password: `12345Aa`).
-
-*On Ubuntu Server (terminal):*
-```bash
-sudo -u postgres psql -d dide_db -f "docs/initial_setup/2_example_experts.sql"
-```
-
-**Method 3 — Manual SQL:**
-
-*On localhost (pgAdmin 4):*
-1. Open pgAdmin 4 → select `dide_db` → open the **Query Tool**
-2. Paste the SQL below and click **▶ Execute**:
+1. Harita durunca Leaflet'in `moveend` olayı tetiklenir. Görünüm hâlâ yüklenmiş alanın içindeyse yeni istek gitmez ([public/app.js](public/app.js)).
+2. Alan dışına çıkıldıysa istemci dört köşe değerini gönderir: `/api/events_all?bbox=batı,güney,doğu,kuzey` (WGS84, derece).
+3. Sunucu değerleri doğrular, geçersizse `400` döner. Geçerliyse sorguya şu koşulu ekler ([index.js](index.js)):
 
 ```sql
-INSERT INTO public.users (username, password_hash, role, email, email_verified, is_verified, is_active)
-VALUES (
-  'your_username',
-  crypt('YourPassword123.', gen_salt('bf', 10)),
-  'user',
-  'example@email.com',
-  true, true, true
-);
+AND o.geom && ST_MakeEnvelope($4, $5, $6, $7, 4326)
 ```
 
-*On Ubuntu Server (terminal):*
-```bash
-sudo -u postgres psql -d dide_db -c "
-INSERT INTO public.users (username, password_hash, role, email, email_verified, is_verified, is_active)
-VALUES (
-  'your_username',
-  crypt('YourPassword123.', gen_salt('bf', 10)),
-  'user',
-  'example@email.com',
-  true, true, true
-);"
-```
+`ST_MakeEnvelope` dört sayıdan bir dikdörtgen üretir, `&&` ise sınır kutularının kesişip kesişmediğine bakar ve `event.geom` üzerindeki GiST mekânsal indeksini kullanabilir. bbox gönderilmezse yanıt eskisi gibi tüm olayları içerir.
 
-### Adding a Supervisor
+**İndeks her zaman kullanılmıyor.** 10.000 olayla alınan `EXPLAIN (ANALYZE, BUFFERS)` çıktısı:
 
-Supervisor accounts require **two-factor authentication (2FA)**, so the creation process is different:
+| Sorgulanan alan | Tarama türü | Gelen satır | Okunan sayfa | Süre |
+|---|---|---|---|---|
+| Ankara, %25 paylı | Sequential Scan | 2.036 | 534 | 2,362 ms |
+| Küçük alan (0,05° × 0,05°) | Bitmap Index Scan (GiST) | 47 | 42 | 0,626 ms |
 
-**Step 1 — Generate a 2FA secret code:**
-```bash
-node "docs/initial_setup/generate-2fa-secret.js"
-```
-Note down the BASE32 code from the output.
+PostgreSQL'in sorgu planlayıcısı, verilerin %20'sine indeks üzerinden erişmenin maliyetini tüm tabloyu sıralı olarak taramaktan (Sequential Scan) daha yüksek hesaplamış olabilir. Bu durum indeksin çalışmadığı anlamına gelmez. Daha küçük bir BBox ile daha az olay sorgulandığında indeks kullanımının tercih edilme olasılığı artar.
 
-**Step 2 — Add the supervisor to the database:**
+### 1.5 Sınırlar
 
-*On localhost (pgAdmin 4):*
-1. Open pgAdmin 4 → select `dide_db` → open the **Query Tool**
-2. Paste the SQL below (replace the placeholder values) and click **▶ Execute**:
+- BBox filtrelemesi, kullanıcı haritayı çok geniş bir ölçekte görüntülediğinde ve sorgulanan alan olayların büyük bir bölümünü kapsadığında daha az fayda sağlar. Çünkü işlenen ve gönderilen veri miktarı önemli ölçüde azalmaz.
+- Giriş yapan uzman, olay tablosu nedeniyle girişte hâlâ tüm olayları indirir.
 
-```sql
-INSERT INTO public.users (
-    username, password_hash, role, name, surname, email,
-    email_verified, is_verified, is_active,
-    two_factor_secret, two_factor_enabled
-) VALUES (
-    'supervisor_name',
-    crypt('StrongPassword123.', gen_salt('bf', 10)),
-    'supervisor',
-    'FirstName', 'LastName', 'supervisor@example.com',
-    TRUE, TRUE, TRUE,
-    'GENERATED_BASE32_CODE',
-    TRUE
-);
-```
+### 1.6 Ayrı hata düzeltmesi: kümeleme
 
-*On Ubuntu Server (terminal):*
-```bash
-sudo -u postgres psql -d dide_db -c "
-INSERT INTO public.users (
-    username, password_hash, role, name, surname, email,
-    email_verified, is_verified, is_active,
-    two_factor_secret, two_factor_enabled
-) VALUES (
-    'supervisor_name',
-    crypt('StrongPassword123.', gen_salt('bf', 10)),
-    'supervisor',
-    'FirstName', 'LastName', 'supervisor@example.com',
-    TRUE, TRUE, TRUE,
-    'GENERATED_BASE32_CODE',
-    TRUE
-);"
-```
-
-**Step 3 — Set up the Authenticator app:**
-Enter the BASE32 code into Google Authenticator or a similar app on the supervisor's phone. A 6-digit verification code from this app will be required during login.
-
-For detailed examples, see the `4_adding_a_supervisor.sql` explanation in [docs/README.md](docs/README.md).
+Ana katkıdan ayrı olarak, haritadaki noktaların kümelenmemesine neden olan hata giderildi. Sayfa MarkerCluster eklentisini sürüm belirtmeden çağırıyor ve bu sayfada çalışmayan 2.0.0 sürümü geliyordu. Eklenti, çalışan 1.5.3 sürümüne sabitlendi ([public/index.html](public/index.html)).
 
 ---
 
-## Production Deployment — Ubuntu Server
+## 2. JMeter ile performans ölçümü
 
-Follow these steps to deploy DiDe in a production environment on Ubuntu 22.04/24.04 LTS.
+### 2.1 Yöntem
 
-### 1. Connect to the Server
+- **Veri:** Türkiye'ye dağılmış 10.000 test olayı, 2.000'i Ankara'da ([JMeter/01_test_olaylari_ekle.sql](JMeter/01_test_olaylari_ekle.sql))
+- **Yük:** 10 eşzamanlı kullanıcı, 5 saniyelik ramp-up, tarayıcılar gibi gzip'li istek ([JMeter/events_all.jmx](JMeter/events_all.jmx))
+- **Karşılaştırma:** "Önce" bbox yok (750 istek), "sonra" %25 paylı Ankara bbox'ı (6.000 istek). Her biri üç geçerli ölçümle tekrarlandı ([JMeter/4-olcum-tekrarli.bat](JMeter/4-olcum-tekrarli.bat)).
+- **Ortam:** JMeter 5.6.3, Intel i5-12450H, 15,7 GB RAM. JMeter, uygulama ve veritabanı aynı bilgisayarda çalıştı.
 
-```bash
-ssh -i your-key.pem ubuntu@SERVER_IP
-```
+### 2.2 Sonuçlar
 
-### 2. Prepare the Project Directory
+Değerler üç ölçümün medyanı, parantez içi en küçük ve en büyük değerdir.
 
-```bash
-sudo mkdir -p /var/www/dide
-sudo chown -R ubuntu:ubuntu /var/www/dide
-cd /var/www/dide
-sudo apt update && sudo apt install -y git
-git clone https://github.com/Digital-Detectives-of-Environment/DiDe-Web.git
-cd DiDe-Web
-```
+| Ölçü | Önce (bbox yok) | Sonra (bbox, %25 pay) | Değişim |
+|---|---|---|---|
+| Gelen olay | 10.000 | 2.036 | 4,9 kat az |
+| Ortalama yanıt süresi | 719 ms (708 – 1154) | 154 ms (152 – 248) | 4,7 kat kısa |
+| P95 yanıt süresi | 896 ms (887 – 1365) | 195 ms (191 – 347) | 4,6 kat kısa |
+| Saniyedeki istek | 12,77 (8,16 – 12,94) | 62,01 (39,18 – 62,65) | 4,9 kat fazla |
+| Yanıt boyutu (gzip) | 266 KB | 53 KB | 5,0 kat küçük |
+| Hatalı istek | 0 | 0 | |
 
-### 3. Create the `.env` File
+**Önce:**
 
-```bash
-nano .env
-```
+![JMeter Statistics tablosu, bbox olmadan: 750 istek, ortalama 719 ms, 12,77 istek/sn](images/ss/jmeter-uzun-once-statistics.png)
 
-Create your `.env` file using the parameters described in the [Environment Variables](#environment-variables) section above. Key values to update for production:
+**Sonra:**
 
-- `CORS_ORIGIN=https://yourdomain.com`
-- `JWT_SECRET=a-very-strong-random-key`
+![JMeter Statistics tablosu, bbox ile: 6000 istek, ortalama 154 ms, 62,01 istek/sn](images/ss/jmeter-uzun-sonra-statistics.png)
 
+### 2.3 Yorum
 
+Optimizasyon sonrasında ortalama yanıt süresi 719 ms'den 154 ms'ye düşerken saniyede karşılanan istek sayısı 12,8'den 62'ye yükselmiştir. P95 değerinin 896 ms'den 195 ms'ye düşmesi, yavaş isteklerin de önemli ölçüde iyileştiğini ve sistemin yoğun yük altında daha hızlı yanıt verdiğini gösterir. P95 yanıt süresi yaklaşık %78 azalmıştır.
 
-### 4. Run the Automated Setup Script
+Olay sayısındaki azalma ile yanıt süresindeki iyileşmenin birbirine yakın olması, performans kazancının önemli bir bölümünün işlenen ve gönderilen veri miktarının azalmasından kaynaklandığını düşündürmektedir.
 
-```bash
-chmod +x "docs/initial_setup/install_dide.sh"
-sudo bash "docs/initial_setup/install_dide.sh"
-```
+Testin tek bilgisayarda gerçekleştirilmesi ve işlemciyi yoğun olarak Node.js'in kullanması, darboğazın büyük olasılıkla Node.js katmanında olduğunu düşündürmektedir. Özellikle verilerin işlenmesi ve JSON formatına dönüştürülmesi işlemci yükünü artırmış olabilir. Ancak detaylı profil analizi yapılmadan kesin bir sonuca varılamaz.
 
-The script will automatically:
-- Update the system and install Node.js 22, PostgreSQL, PostGIS, Nginx, UFW
-- Read database information from `.env` and create the database and tables
-- Install NPM packages
-- Start the application with PM2
-- Configure Nginx as a reverse proxy (port 80 → application port)
+### 2.4 Ölçümün sınırları
 
-### 5. Post-Installation Checks
-
-```bash
-pm2 status
-```
-
-### 6. SSL Certificate (HTTPS)
-
-DiDe uses **Let's Encrypt** with **Certbot** to obtain a free SSL/TLS certificate. Let's Encrypt is a free, automated certificate authority — it issues certificates based on domain ownership verification. This means **you must have a registered domain name** pointing to your server's IP address before running these commands.
-
-#### If you have never obtained a certificate before
-
-Run the following two commands. After the first completes, **close and reopen your terminal** before running the second:
-
-```bash
-sudo apt update && sudo apt install -y snapd && sudo snap install core && sudo snap refresh core
-```
-
-```bash
-sudo snap install --classic certbot && sudo ln -sf /snap/bin/certbot /usr/bin/certbot && sudo certbot --nginx -d yourdomain.com
-```
-
-Certbot will automatically detect your Nginx configuration and configure HTTPS. The certificate is valid for 90 days and **renews automatically** via a system timer.
-
-After obtaining the certificate, your site will be accessible at `https://yourdomain.com`. The `COOKIE_SECURE` flag is handled automatically by the application — no `.env` change is needed.
-
-#### If a certificate already exists (re-activating)
-
-If a certificate was previously obtained but your Nginx configuration does not reflect it (e.g. after a server rebuild), run the following command to apply the existing certificate to Nginx without requesting a new one:
-
-```bash
-sudo certbot install --nginx -d yourdomain.com
-```
+- Her şey tek bilgisayarda çalıştığı için internet gecikmesi sonuçlara dahil değildir.
+- Bir "önce" ölçümünde bilgisayar uykuya geçti ve 10 istek hata verdi. Bu ölçüm sayılmadı, yerine yenisi alındı.
+- Uykudan sonra alınan iki ölçüm yaklaşık 1,6 kat yavaştı, nedeni doğrulanmadı. Buna rağmen önce/sonra oranı üç çiftte de yaklaşık 4,7 kaldı.
 
 ---
 
-## Data Integration — Case Study
+## 3. Docker imajı
 
-While the system is running, you can integrate study area-specific data (buildings, roads, H3 grid, etc.) into the system. All study area data is kept in the `case_study/` folder.
+Yalnızca [Docker Desktop](https://www.docker.com/products/docker-desktop/) gerekir. Tek komut uygulamayı, PostGIS veritabanını ve örnek verileri başlatır:
 
-> The steps below apply to both **localhost** and **production**. SQL execution method differs by environment — use pgAdmin 4 on localhost, and the terminal on Ubuntu Server.
-
-### Adding Existing Data
-
-**1. Run the SQL files in the database:**
-
-*On localhost (pgAdmin 4):*
-1. Open pgAdmin 4 → select `dide_db` → open the **Query Tool**
-2. Click **File** → **Open File**, navigate to the SQL file, and open it
-3. Click **▶ Execute** to run
-
-```
-case_study/Milano/existing_data/buildings.sql
-case_study/Milano/existing_data/roads.sql
-```
-
-*On Ubuntu Server (terminal):*
 ```bash
-sudo -u postgres psql -d dide_db -f case_study/Milano/existing_data/buildings.sql
-sudo -u postgres psql -d dide_db -f case_study/Milano/existing_data/roads.sql
+git clone https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE.git
+cd GMT458-Final-Project-DiDE
+docker compose -f docker-compose.demo.yml up --build
 ```
 
-**2.** Log in as a Supervisor → **Administration Panel** → **Existing Data** tab.
+Adres: http://localhost:3002 (ilk açılış denenen bilgisayarda 84 saniye sürdü)
 
-**3.** Select the added tables and configure their visibility:
-- **Public** → visible to everyone without logging in
-- **Private** → visible only to logged-in users
+| Hesap | Rol | Şifre |
+|---|---|---|
+| `demo_user` | Olay ekleyebilir | `DideDemo.2026` |
+| `demo_supervisor` | Yönetim panelini açar | `DideDemo.2026` |
 
-### Adding the Aggregation Layer
+Şifreler herkese açık olduğundan site yalnızca çalıştığı bilgisayardan açılır.
 
-**1. Run the H3 SQL file:**
+![Docker ile çalışan DiDe: altı örnek olay Ankara'da tek küme olarak görünüyor](images/ss/docker-demo-harita.png)
 
-*On localhost (pgAdmin 4):*
-1. Open pgAdmin 4 → select `dide_db` → open the **Query Tool**
-2. Click **File** → **Open File**, navigate to `case_study/Milano/aggregation_layer/h3_milan.sql`, and open it
-3. Click **▶ Execute** to run
+- [Dockerfile](Dockerfile) yalnızca uygulamayı paketler (Node.js 24, 378 MB). PostGIS ayrı konteynerde çalışır.
+- Uygulama root olmayan kullanıcıyla çalışır, sağlığı `/health` adresinden izlenir.
+- İmajda şifre veya `.env` yoktur. Veritabanı şifresi ve anahtarlar ilk açılışta rastgele üretilir.
+- Rotalama ve e-posta gönderimi bu denemede kapalıdır.
 
-*On Ubuntu Server (terminal):*
-```bash
-sudo -u postgres psql -d dide_db -f case_study/Milano/aggregation_layer/h3_milan.sql
-```
-
-**2.** Update the `.env` file:
-```env
-AGGREGATION_LAYER=h3_milan
-Display_Attribute=h3_index
-```
-
-**3.** Restart the application:
-```bash
-# Localhost
-npm start
-
-# Ubuntu Server
-pm2 restart dide
-```
-
-For details, see [case_study/README.md](case_study/README.md).
+Durdurma, verileri silme ve port değiştirme: [docker/README.md](docker/README.md)
 
 ---
 
-## WFS Service Setup
+## 4. Yayın ve HTTPS
 
-To set up a WFS (Web Feature Service) with GeoServer in a production environment, use the `GEOSERVER_WFS_setup.sh` script in the project root directory.
+**Site:** https://dide-gmt458-v7bt.onrender.com
 
-### Prerequisites
+| Parça | Nerede çalışıyor? |
+|---|---|
+| Uygulama | Render, ücretsiz plan, Frankfurt ([render.yaml](render.yaml)) |
+| PostGIS veritabanı | Neon, ücretsiz plan, Frankfurt |
+| SSL sertifikası | Render otomatik alır ve yeniler, `http://` istekleri `https://` adresine yönlenir |
 
-- DiDe must be running in a production environment (Nginx + PM2 active)
-- The `.env` file must be configured
+Render'ın kendi ücretsiz veritabanı 30 gün sonra kapandığı için veritabanı Neon'da tutuldu. Kurulum adımları: [render/README.md](render/README.md)
 
-### Setup Steps
+![Canlı site HTTPS üzerinden açık, test_user ile giriş yapılmış](images/ss/https-canli-site.png)
 
-**1. Run the script:**
-```bash
-sudo bash GEOSERVER_WFS_setup.sh \
-  --env-file /var/www/dide/DiDe-Web/.env \
-  --gs-admin-user admin \
-  --gs-admin-pass geoserver
-```
+### 4.1 HTTPS neden gerekli?
 
-> **Important:** The `--gs-admin-pass` value above is the initial GeoServer admin password used during setup. After installation is complete, **change this password immediately** through the GeoServer web interface: open `http://YOUR_SERVER_IP/geoserver/` in a browser → log in with your admin credentials → **Security** → **Users, Groups, Roles** → edit the `admin` user → set a new strong password.
+Site HTTP üzerinden yayınlansaydı tarayıcı konum bilgime erişimi engelleyeceği için mevcut konumumu kullanarak olay ekleyemezdim. Bu nedenle DiDe'nin coğrafi veri toplama işlevi için HTTPS kullanılması gereklidir.
 
-### What the Script Does
+### 4.2 Sahada deneme ve konum doğruluğu
 
-- Installs **Java 17 (JRE)**
-- Downloads, installs, and creates a systemd service for **GeoServer**
-- Creates a **Flask/Gunicorn**-based authentication service (authenticates WFS requests against DiDe users)
-- Adds WFS location blocks to the **Nginx** configuration (`/wfs`, `/geoserver/wfs`)
-- Creates a **PostGIS datastore** in GeoServer
-- Publishes the `event` table (active events) as a **WFS layer**
+Canlı sitede konum izni verilip bulunulan yere "Yol hasarı" türünde bir test olayı eklendi. Mavi daire, tarayıcının bildirdiği doğruluk payını gösterir.
 
-### WFS Access
+![HTTPS üzerinden alınan canlı konum ve doğruluk dairesi](images/ss/https-canli-konum.png)
 
-After setup:
+![Konumla kaydedilen test olayı, Olay ID 1](images/ss/https-canli-olay.png)
 
-```bash
-# GeoServer admin panel (in browser):
-https://SERVER_IP/geoserver/
+Telefonlar GPS sayesinde genellikle daha hassas konum verdiği için saha çalışmasına daha uygundur. Konum doğruluğu, toplanan verinin kalitesini büyük ölçüde etkiler. Dizüstü bilgisayarla yaptığım denemede doğruluk dairesi hem parkı hem de 1. TBMM Caddesi'ni kapsadı, yani hasarın tam yeri yalnızca konumdan anlaşılmıyordu. Oysa hasar veya çevre kirliliği gibi müdahale gerektiren bir olayın yeri doğru gösterilirse sorun daha kolay giderilir.
 
-# WFS GetCapabilities (GeoServer UI — no auth):
-https://SERVER_IP/geoserver/wfs?service=WFS&request=GetCapabilities
+### 4.3 Ücretsiz sunucunun sınırları
 
-# WFS with DiDe user authentication (Basic Auth):
-curl -u "username:password" "https://SERVER_IP/wfs?service=WFS&request=GetCapabilities"
-```
+Ücretsiz sunucunun en çok zorlayacak sınırı, kullanılmadığı süre boyunca uyku moduna geçmesidir (cold start). Sahada veri toplamak isteyen kullanıcı, sunucunun yeniden aktifleşmesini beklemek zorunda kalabilir. Özellikle acil olayların bildirilmesinde ve internet bağlantısının zayıf olduğu bölgelerde bu gecikme, veri toplama sürecini olumsuz etkileyebilir.
 
-WFS is protected by the credentials of active users with the `supervisor` role in the DiDe database. You can connect from QGIS or other GIS software using Basic Auth.
+Diğer sınırlar: siteden yeni üye kaydı tamamlanamaz (doğrulama e-postası kurulmadı), rotalama kapalıdır, veritabanı 1 GB ile sınırlıdır.
 
 ---
 
-## Security
+## 5. GitHub Actions ile CI/CD
 
-- Passwords hashed with **bcrypt** (10 salt rounds)
-- **JWT** token-based authentication
-- **2FA / TOTP** support for Supervisor accounts
-- **Email verification** system
-- **SQL injection protection** via parameterized queries
-- **CORS** configuration
-- **File upload** security checks
-
-**Production recommendations:**
-- Always change `JWT_SECRET` to a strong random value
-- Use HTTPS — obtain an SSL certificate with Certbot (see [SSL Certificate](#6-ssl-certificate-https))
-- Never commit your `.env` file to version control
-- Use a strong PostgreSQL password
-- Configure the server firewall (UFW)
-- Change the default GeoServer admin password after setup
-
----
-
-## Project Structure
-
-```
-dide/
-├── index.js                    ← Main server file (Express.js)
-├── package.json                ← NPM dependencies
-├── .env                        ← Environment variables (must be created — never commit)
-├── GEOSERVER_WFS_setup.sh      ← WFS service setup script
-├── i18n/                       ← Multi-language translation files
-│   ├── main.js                 ← i18n manager
-│   ├── TR.js                   ← Turkish translation
-│   ├── EN.js                   ← English translation
-│   └── IT.js                   ← Italian translation
-├── public/                     ← Frontend files
-│   ├── index.html              ← Main page
-│   ├── app.js                  ← Frontend application logic
-│   ├── index.css               ← Stylesheet
-│   ├── uploads/                ← User uploads (photos/videos)
-│   └── *.svg, *.png            ← Icon and logo files
-├── case_study/                 ← Study area data
-│   └── Milano/                 ← Example: Milan study area (set via CASE_STUDY in .env)
-│       ├── existing_data/      ← SQL data files
-│       ├── raw_data/           ← Raw data (Vector + Raster TIF files)
-│       └── aggregation_layer/  ← aggregation layer files
-├── docs/                       ← Documentation and setup files
-│   ├── initial_setup/          ← Initial setup SQL and scripts
-│   └── img/                    ← Documentation images
-└── qfield-DiDe/                ← QField mobile integration files
+```mermaid
+flowchart LR
+    A[git push] --> B[API testleri]
+    A --> C[Docker imajı]
+    B --> D{İkisi de geçti mi?}
+    C --> D
+    D -- Evet --> E[Render yeni sürümü yayınlar]
+    D -- Hayır --> F[Site eski sürümle açık kalır]
 ```
 
+**Sürekli entegrasyon (CI).** Her push'ta iki iş yan yana çalışır ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
+
+- **API testleri:** Uygulama gerçek bir PostGIS veritabanıyla başlatılır ve 11 test çalışır. Testler bbox filtresini, geçersiz bbox'ı, girişi, olay eklemeyi, Ankara sınırını ve fotoğraf yedeğini sınar ([test/api.test.js](test/api.test.js)).
+- **Docker imajı:** İmaj sıfırdan kurulur, ana sayfa ve bbox sorgusu denenir.
+
+**Sürekli yayın (CD).** `render.yaml` içindeki `autoDeployTrigger: checksPass` ayarı sayesinde Render, yayın dalına gönderilen sürümü yalnızca iki iş de başarılıysa yayınlar. Bu yüzden GitHub'da sunucu şifresi saklamak gerekmez.
+
+| Deneme (29 Aralık 2026) | Testler | Yayın |
+|---|---|---|
+| [Normal push](https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE/actions/runs/52527518802) | ✅ 16:10:12'de bitti | 16:10:16'da başladı, 16:11:03'te tamamlandı |
+| [Bir test bilerek bozuldu](https://github.com/ZeynepSude53/GMT458-Final-Project-DiDE/actions/runs/52528329057) | ❌ API testleri başarısız | Başlamadı, site eski sürümle açık kaldı |
+
+![Başarılı ilk GitHub Actions çalıştırması](images/ss/github-actions-ci.png)
+
+![Bilerek bozulan test: API testleri başarısız, yayın yapılmadı](images/ss/github-actions-basarisiz-test.png)
+
+> ✍️ **YAZILACAK (Zeynep):** Bu otomasyon olmasaydı, hatalı bir bbox sorgusu canlı siteye ulaştığında sahadaki kullanıcı ne yaşardı? (1-2 cümle)
+
 ---
 
-## License
+## 6. Yapay zekâ kullanımı
 
-This project is distributed under the [GNU General Public License v3.0](LICENSE).
+> ✍️ **YAZILACAK (Zeynep), en fazla 1 sayfa.** Yazının burada mı, ayrı dosyada mı olacağı hocanın cevabına bağlı.
+>
+> - **Nasıl kullandım?** Claude hangi kodları yazdı, hangi kararları ben verdim?
+> - **Ne öğrendim?** Bu projeden önce bilmediğim ve şimdi anlatabildiğim bir kavram hangisi?
+> - **Hangi hatalarla karşılaştım, nasıl çözdüm?** Hatayı nasıl fark ettim, nedenini hangi kanıtla buldum?
+> - **Promptlarım:** En çok işe yarayan promptlar
 
 ---
 
-<div align="center">
+## 7. Pull request
 
+> ✍️ **EKLENECEK:** Öğrenci numarasıyla başlayan dal ve pull request bağlantısı
 
-</div>
-=======
-# GMT458-Final-Project-DiDE
->>>>>>> f9c8b80fdbf87a3a44210d82f4b835f37bbbded4
+---
+
+## 8. Kaynaklar
+
+1. Yang, C., Wong, D. W., Yang, R., Kafatos, M., & Li, Q. (2005). Performance-improving techniques in web-based GIS. *International Journal of Geographical Information Science, 19*(3), 319–342. https://doi.org/10.1080/13658810412331280202
+2. Giuliani, G., Dubois, A., & Lacroix, P. (2013). Testing OGC Web Feature and Coverage Service performance: Towards efficient delivery of geospatial data. *Journal of Spatial Information Science, 7*, 1–23. https://doi.org/10.5311/JOSIS.2013.7.112
+
+## Lisans
+
+Orijinal projede olduğu gibi [GNU General Public License v3.0](LICENSE).

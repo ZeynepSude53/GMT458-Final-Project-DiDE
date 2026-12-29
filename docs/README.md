@@ -136,7 +136,7 @@ chmod +x "docs/initial setup/install_dide.sh"
 sudo bash "docs/initial setup/install_dide.sh"
 ```
 
-> **Prerequisite:** The `.env` file must be created in the project directory before running the script. For details, see the [README.md](../README.md) in the project root directory.
+> **Prerequisite:** The `.env` file must be created in the project directory before running the script. For details, see the [DiDe setup guide](DiDe_original_README.md).
 
 ---
 
